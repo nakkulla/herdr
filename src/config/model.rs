@@ -289,6 +289,13 @@ pub(crate) enum WorkspaceOrderConfig {
     Name,
 }
 
+impl SessionConfig {
+    /// Fork: whether workspaces outside `pinned_workspaces` sort by name.
+    pub(crate) fn fork_workspace_order_by_name(&self) -> bool {
+        self.workspace_order == WorkspaceOrderConfig::Name
+    }
+}
+
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {

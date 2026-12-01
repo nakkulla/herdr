@@ -144,7 +144,7 @@ pub struct App {
     startup_per_agent_delay: Duration,
     pub(crate) keep_workspace_on_last_close: bool,
     pinned_workspaces: Vec<String>,
-    workspace_order: crate::config::WorkspaceOrderConfig,
+    workspace_order_by_name: bool,
     next_agent_resume_at: Option<Instant>,
     pub(crate) session_save_deadline: Option<Instant>,
     pub(crate) session_save_thread: Option<std::thread::JoinHandle<()>>,
@@ -660,7 +660,7 @@ impl App {
             ),
             keep_workspace_on_last_close: config.session.keep_workspace_on_last_close,
             pinned_workspaces: config.session.pinned_workspaces.clone(),
-            workspace_order: config.session.workspace_order,
+            workspace_order_by_name: config.session.fork_workspace_order_by_name(),
             next_agent_resume_at: None,
             session_save_deadline: None,
             session_save_thread: None,
@@ -690,7 +690,7 @@ impl App {
         app.configure_tab_bar_status(&config.ui.tab_bar_right, &config.ui.tab_bar_right_separator);
         app.configure_window_title(&config.ui.window_title);
         app.refresh_restored_workspace_git_metadata();
-        app.fork_enforce_workspace_order();
+        app.fork_order_restored_workspaces();
         Ok(app)
     }
 
@@ -754,7 +754,7 @@ impl App {
                 .and_then(|ws| ws.focused_pane_id().map(|pane_id| (idx, pane_id)))
         });
         app.refresh_restored_workspace_git_metadata();
-        app.fork_enforce_workspace_order();
+        app.fork_order_restored_workspaces();
         Ok(app)
     }
 
@@ -932,7 +932,7 @@ impl App {
         if !invalid_section("session") {
             self.keep_workspace_on_last_close = config.session.keep_workspace_on_last_close;
             self.pinned_workspaces = config.session.pinned_workspaces.clone();
-            self.workspace_order = config.session.workspace_order;
+            self.workspace_order_by_name = config.session.fork_workspace_order_by_name();
         }
         if !invalid_section("session")
             && Duration::from_millis(config.session.startup_per_agent_delay_ms.into())
