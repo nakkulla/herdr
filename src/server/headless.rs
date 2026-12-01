@@ -490,6 +490,10 @@ impl HeadlessServer {
                 continue;
             }
 
+            if self.app.fork_enforce_workspace_order() {
+                needs_render = true;
+                needs_full_render = true;
+            }
             self.app.sync_focus_events();
             self.app.sync_session_save_schedule();
 
@@ -539,6 +543,11 @@ impl HeadlessServer {
             self.sync_immediate_pty_sources();
             self.stream_host_mouse_capture_mode();
             self.stream_direct_terminal_keyboard_mode();
+
+            if self.app.fork_enforce_workspace_order() {
+                needs_render = true;
+                needs_full_render = true;
+            }
 
             // 7. Render virtually and stream frames. Hidden-only PTY work keeps a
             // bounded classification cadence without delaying presentation work

@@ -275,6 +275,18 @@ pub struct SessionConfig {
     /// upstream config-reference check, which reads `pub` fields, skips this
     /// fork-only key; FORK.md documents it instead.
     pub(crate) keep_workspace_on_last_close: bool,
+    /// Fork: workspace names pinned to the top, in this order. Default: empty.
+    pub(crate) pinned_workspaces: Vec<String>,
+    /// Fork: order of the workspaces not pinned. Default: manual.
+    pub(crate) workspace_order: WorkspaceOrderConfig,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum WorkspaceOrderConfig {
+    #[default]
+    Manual,
+    Name,
 }
 
 impl Default for SessionConfig {
@@ -283,6 +295,8 @@ impl Default for SessionConfig {
             resume_agents_on_restore: true,
             startup_per_agent_delay_ms: 100,
             keep_workspace_on_last_close: false,
+            pinned_workspaces: Vec::new(),
+            workspace_order: WorkspaceOrderConfig::Manual,
         }
     }
 }
