@@ -1,10 +1,11 @@
 #!/bin/sh
 # Fork-only (see FORK.md). Builds the release binary at the landed SHA and
 # installs it at $HOME/.local/bin/herdr, which precedes Homebrew on PATH.
-# The running Herdr server is never touched: replacing it is a separate,
-# human-run step (FORK.md "서버 교체"), because a restart ends every pane process.
-# Every step is blocking; classification follows the repo-onboarding skill's
-# references/repo-ops-steps.md.
+# Then, if the default session's server is running, it hands that server over
+# to the installed binary with fork/handoff-server (live handoff; pane processes
+# survive and fork clients reattach by themselves). The server is never
+# restarted, because a restart ends every pane process. Classification follows
+# the repo-onboarding skill's references/repo-ops-steps.md.
 #
 # | step                        | class    |
 # | env / cwd / HEAD / clean    | blocking |
@@ -13,6 +14,7 @@
 # | built --version check       | blocking |
 # | install (temp + rename)     | blocking |
 # | readback: bytes + version   | blocking |
+# | live handoff of the server  | warning  |
 set -eu
 
 fail() {
@@ -131,6 +133,23 @@ end_head="$(read_head)" || fail "end HEAD is unreadable"
 [ "$end_head" = "$REPO_OPS_TARGET_SHA" ] || fail "end HEAD differs from REPO_OPS_TARGET_SHA"
 tracked_clean || fail "tracked worktree is dirty after deploy"
 
-printf 'repo-ops deploy ok: base=%s target=%s installed=%s version=%s\n' \
-    "$REPO_OPS_TARGET_BASE" "$REPO_OPS_TARGET_SHA" "$installed" "$installed_version"
+# Warning step: the install above is the deploy's result. A failed handoff
+# leaves the old server running with every pane intact, so it only warns;
+# `fork/handoff-server --yes` can be rerun by hand.
+handoff="skipped (no running default server)"
+if "$installed" status server 2>/dev/null | grep -qx 'status: running'; then
+    if handoff_out="$(python3 "$repo_root/fork/handoff-server" --binary "$installed" --yes 2>&1)"; then
+        handoff="ok"
+    else
+        handoff="failed"
+        cause="$(printf '%s\n' "$handoff_out" | tail -1)"
+        printf 'repo-ops deploy: warn: handoff: %s\n' "$cause" >&2
+        "$HOME/bin/discord" --channel ops --title "herdr 배포: 서버 교체 실패" \
+            "설치는 끝났고 기존 서버는 그대로 돈다. 원인: $cause / 다시: fork/handoff-server --yes" \
+            >/dev/null 2>&1 || printf 'repo-ops deploy: warn: discord notification failed\n' >&2
+    fi
+fi
+
+printf 'repo-ops deploy ok: base=%s target=%s installed=%s version=%s handoff=%s\n' \
+    "$REPO_OPS_TARGET_BASE" "$REPO_OPS_TARGET_SHA" "$installed" "$installed_version" "$handoff"
 exit 0

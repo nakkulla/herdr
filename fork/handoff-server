@@ -84,6 +84,9 @@ def main() -> int:
         print("dry run: pass --yes to hand the running server over to the new binary")
         return 0
 
+    # A server that came from an earlier handoff already matches the import
+    # pattern, so only a PID that was not there before proves the new server.
+    old_pids = set(import_server_pids(binary))
     request = {
         "id": "fork-handoff",
         "method": "server.live_handoff",
@@ -111,7 +114,7 @@ def main() -> int:
     pids: List[str] = []
     after: Dict[str, str] = {}
     while time.time() < deadline:
-        pids = import_server_pids(binary)
+        pids = [pid for pid in import_server_pids(binary) if pid not in old_pids]
         if pids:
             after = server_status(binary, args.session)
             if after.get("status") == "running":
@@ -121,7 +124,9 @@ def main() -> int:
         raise SystemExit("handoff answered ok but no server from {0} is running; check `herdr status`".format(binary))
 
     print("handoff ok     : server pid {0} runs {1}".format(",".join(pids), binary))
-    print("reattach with  : herdr" + (" --session " + args.session if args.session else ""))
+    # Fork clients (src/client/fork_reattach.rs) reattach by themselves; an
+    # older client exits and needs this command once.
+    print("old clients    : herdr" + (" --session " + args.session if args.session else ""))
     return 0
 
 

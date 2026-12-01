@@ -23,6 +23,7 @@ pub(crate) mod endpoint;
 mod endpoint_commands;
 mod errors;
 mod events;
+mod fork_reattach;
 mod frame_output;
 #[cfg(test)]
 mod frame_output_tests;
@@ -254,6 +255,7 @@ fn run_client_with_mode(
             ));
         }
     };
+    let reattach_origin = fork_reattach::origin(&socket_path);
 
     // Get one coherent geometry snapshot before raw mode changes the terminal.
     let (cols, rows, cell_width_px, cell_height_px, exact_cell_size) =
@@ -393,6 +395,7 @@ fn run_client_with_mode(
             return Ok(());
         }
 
+        fork_reattach::reattach_after_handoff(&err, &socket_path, &reattach_origin);
         std::process::exit(1);
     }
 
