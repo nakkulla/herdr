@@ -70,6 +70,7 @@ git diff --stat "$(git describe --tags --abbrev=0 --match 'v*')"...HEAD
 | 마지막 탭·창이 닫혀도 작업공간을 셸 탭 하나로 남김 (`src/app/api/fork_keep_workspace.rs`) | `[session] keep_workspace_on_last_close`, 기본 false. 필드는 `pub(crate)`라 원본 설정 문서 검사(`scripts/config_reference_check.py`)가 건너뛴다 — 원본 `docs/`에 적지 않는다 | `src/app/api.rs` 2줄, `src/app/api/tabs.rs`·`panes.rs` 각 1줄, `src/app/mod.rs` 5줄, `src/config/model.rs` 7줄 | herdr-978 |
 | 워크플로 스펙 자리 `docs/superpowers/` 추적 | 없음 | `.gitignore` 2줄 | herdr-fcv |
 | 사이드바 작업공간 줄 더블클릭으로 작업공간 메뉴 열기 (`src/client/shell/fork_workspace_menu.rs`) | 없음 — 원본에서 같은 줄 더블클릭은 같은 작업공간을 두 번 고를 뿐이다. 우클릭을 앱에 넘기지 않는 터미널(iTerm2 3.7.9 실측)용 | `src/client/shell.rs` 1줄, `src/client/shell/state.rs` 2줄, `src/client/shell/mouse.rs` 1줄 | herdr-375 |
+| 작업공간 고정·이름순 정렬 (`src/app/fork_workspace_order.rs`) | `[session] pinned_workspaces`(기본 빈 목록), `workspace_order`(`"manual"` 기본 \| `"name"`). 둘 다 기본이면 원본과 똑같다. 필드는 `pub(crate)`라 원본 설정 문서 검사(`scripts/config_reference_check.py`)가 건너뛴다 — 원본 `docs/`에 적지 않는다 | `src/app/mod.rs` 9줄, `src/config/model.rs` 21줄, `src/server/headless.rs` 9줄 | herdr-bay |
 
 ## 원본 릴리스 따라가기
 
