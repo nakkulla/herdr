@@ -54,15 +54,14 @@ impl App {
         if !self.keep_workspace_on_last_close {
             return;
         }
-        let Some(identity_cwd) = self
-            .state
-            .workspaces
-            .get(ws_idx)
-            .map(|ws| ws.identity_cwd.clone())
-        else {
+        // Open where the workspace label currently points (the first tab's root pane),
+        // not its creation cwd, so the kept workspace keeps the name the user saw.
+        let Some(label_cwd) = self.state.workspaces.get(ws_idx).and_then(|ws| {
+            ws.resolved_identity_cwd_from(&self.state.terminals, &self.terminal_runtimes)
+        }) else {
             return;
         };
-        let cwd = self.resolve_new_terminal_cwd(Some(identity_cwd));
+        let cwd = self.resolve_new_terminal_cwd(Some(label_cwd));
         let (rows, cols) = self.state.new_pane_size(crate::ui::NewPanePlacement::Alone);
         let default_shell = self.state.default_shell.clone();
         let shell_mode = self.state.shell_mode;
@@ -231,6 +230,58 @@ mod tests {
             .is_none());
         assert!(!workspace_closed_emitted(&event_hub));
         shutdown_test_runtimes(&mut app);
+    }
+
+    /// Points the workspace's only pane at a directory other than its creation cwd,
+    /// as after `cd` into another repository, and returns that directory.
+    fn move_root_pane_cwd(app: &mut App, test_name: &str) -> std::path::PathBuf {
+        let moved = std::env::temp_dir().join(format!(
+            "herdr-fork-keep-ws-{test_name}-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&moved).unwrap();
+        let tab = &app.state.workspaces[0].tabs[0];
+        let terminal_id = tab.terminal_id(tab.root_pane).unwrap().clone();
+        app.state.terminals.get_mut(&terminal_id).unwrap().cwd = moved.clone();
+        moved
+    }
+
+    fn replacement_shell_cwd(app: &App) -> std::path::PathBuf {
+        let tab = &app.state.workspaces[0].tabs[0];
+        let terminal_id = tab.terminal_id(tab.root_pane).unwrap();
+        crate::worktree::canonical_or_original(&app.state.terminals.get(terminal_id).unwrap().cwd)
+    }
+
+    #[tokio::test]
+    async fn on_last_tab_close_opens_shell_where_the_label_points() {
+        let (mut app, _, _) = test_app(true);
+        let moved = move_root_pane_cwd(&mut app, "tab");
+        close_last_tab(&mut app);
+        assert_eq!(app.state.workspaces[0].tabs.len(), 1);
+        assert_eq!(
+            replacement_shell_cwd(&app),
+            crate::worktree::canonical_or_original(&moved)
+        );
+        shutdown_test_runtimes(&mut app);
+        let _ = std::fs::remove_dir_all(&moved);
+    }
+
+    #[tokio::test]
+    async fn on_last_pane_exit_opens_shell_where_the_label_points() {
+        let (mut app, _, _) = test_app(true);
+        let moved = move_root_pane_cwd(&mut app, "exit");
+        let pane_id = app.state.workspaces[0].tabs[0].root_pane;
+        app.handle_internal_event(AppEvent::PaneDied {
+            pane_id,
+            exit_reason: crate::platform::ChildExitReason::Exited,
+        });
+        assert_eq!(app.state.workspaces[0].tabs.len(), 1);
+        assert_eq!(
+            replacement_shell_cwd(&app),
+            crate::worktree::canonical_or_original(&moved)
+        );
+        shutdown_test_runtimes(&mut app);
+        let _ = std::fs::remove_dir_all(&moved);
     }
 
     #[tokio::test]
