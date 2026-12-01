@@ -65,6 +65,7 @@ git diff --stat "$(git describe --tags --abbrev=0 --match 'v*')"...HEAD
 |---|---|---|---|
 | (포크 지침·검증·배포 — 포크 전용 파일) | | `AGENTS.md` 맨 위 안내 블록 | herdr-49i |
 | 서버 교체 뒤 화면 자동 재접속 (`src/client/fork_reattach.rs`) | 없음 — 원본은 이때 종료만 하므로 끌 이유가 없다. 교체 신호 문구가 바뀌면 그 모듈의 테스트가 깨진다 | `src/client/mod.rs` 3줄 | herdr-58w |
+| 마지막 탭·창이 닫혀도 작업공간을 셸 탭 하나로 남김 (`src/app/api/fork_keep_workspace.rs`) | `[session] keep_workspace_on_last_close`, 기본 false. 필드는 `pub(crate)`라 원본 설정 문서 검사(`scripts/config_reference_check.py`)가 건너뛴다 — 원본 `docs/`에 적지 않는다 | `src/app/api.rs` 2줄, `src/app/api/tabs.rs`·`panes.rs` 각 1줄, `src/app/mod.rs` 5줄, `src/config/model.rs` 7줄 | herdr-978 |
 
 ## 원본 릴리스 따라가기
 

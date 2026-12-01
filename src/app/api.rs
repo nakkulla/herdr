@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 mod agent_view;
 mod agents;
 mod env;
+mod fork_keep_workspace;
 mod integrations;
 mod layouts;
 mod panes;
@@ -265,6 +266,7 @@ impl App {
                     return worktree_restore_updates;
                 }
             }
+            self.fork_keep_workspace_before_pane_exit(&ev);
         }
 
         let checkpointed_pane_exit = matches!(

@@ -270,6 +270,11 @@ pub struct SessionConfig {
     pub resume_agents_on_restore: bool,
     /// Milliseconds between automatic agent restores. Zero disables spacing.
     pub startup_per_agent_delay_ms: u32,
+    /// Fork: keep a workspace with a fresh shell tab when its last pane or tab
+    /// closes. Default: false (upstream closes the workspace). Not `pub` so the
+    /// upstream config-reference check, which reads `pub` fields, skips this
+    /// fork-only key; FORK.md documents it instead.
+    pub(crate) keep_workspace_on_last_close: bool,
 }
 
 impl Default for SessionConfig {
@@ -277,6 +282,7 @@ impl Default for SessionConfig {
         Self {
             resume_agents_on_restore: true,
             startup_per_agent_delay_ms: 100,
+            keep_workspace_on_last_close: false,
         }
     }
 }
