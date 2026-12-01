@@ -1,0 +1,15 @@
+# Fork-only (see FORK.md). 저장소 운영 선언. 형식의 소유자는 dotfiles
+# `docs/contracts/workflow-contract.md` 이고 이 파일은 이 포크의 값만 채운다.
+base = "main"
+
+# 후보 checkout 에서 원본의 PR 검사(`just lint`, `just ci-tests`)를 돌린다.
+# 실행자는 직전 base 의 blob 을 읽으므로 이 선언이 착지한 다음 머지부터 적용된다.
+[verify]
+script = "repo-ops/script/verify"
+timeout_ms = 600000
+
+# 착지한 SHA 를 릴리스 빌드해 `~/.local/bin/herdr` 를 교체한다. 실행 중인 서버는
+# 건드리지 않는다(FORK.md "서버 교체").
+[deploy]
+script = "repo-ops/script/deploy"
+timeout_ms = 600000

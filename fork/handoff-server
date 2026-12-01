@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Fork-only (see FORK.md): replace a running Herdr server with the installed
+fork build without ending pane processes.
+
+Asks the running server, over its API socket, for `server.live_handoff` with
+`import_exe` set to the new binary. The old server hands its pane PTYs to a
+server started from that binary and exits. Upstream marks live handoff as
+experimental: attached clients are disconnected and in-flight API requests,
+waits, and subscriptions may be interrupted.
+
+Without --yes this only prints what it would do.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from typing import Dict, List, Optional
+
+RESPONSE_TIMEOUT_SECONDS = 120
+SETTLE_SECONDS = 10
+
+
+def clean_env() -> Dict[str, str]:
+    # A pane's HERDR_* variables would point every call at the pane's own server.
+    return {key: value for key, value in os.environ.items() if not key.startswith("HERDR_")}
+
+
+def run(argv: List[str]) -> str:
+    done = subprocess.run(argv, env=clean_env(), capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise SystemExit("{0} failed: {1}".format(" ".join(argv), done.stderr.strip() or done.stdout.strip()))
+    return done.stdout
+
+
+def server_status(binary: str, session: Optional[str]) -> Dict[str, str]:
+    argv = [binary]
+    if session:
+        argv += ["--session", session]
+    fields = {}
+    for line in run(argv + ["status", "server"]).splitlines():
+        key, sep, value = line.partition(":")
+        if sep:
+            fields[key.strip()] = value.strip()
+    return fields
+
+
+def import_server_pids(binary: str) -> List[str]:
+    done = subprocess.run(
+        ["pgrep", "-f", "{0} server --handoff-import".format(binary)],
+        capture_output=True, text=True, check=False,
+    )
+    return done.stdout.split()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--binary", default=os.path.expanduser("~/.local/bin/herdr"),
+                        help="new server binary (default: ~/.local/bin/herdr)")
+    parser.add_argument("--session", help="named session; omit for the default session")
+    parser.add_argument("--yes", action="store_true", help="actually perform the handoff")
+    args = parser.parse_args()
+
+    binary = os.path.realpath(args.binary)
+    if not os.access(binary, os.X_OK):
+        raise SystemExit("new binary is not executable: {0}".format(binary))
+    version = run([binary, "--version"]).strip()
+    version = version[len("herdr "):] if version.startswith("herdr ") else version
+
+    before = server_status(binary, args.session)
+    if before.get("status") != "running":
+        raise SystemExit("no running server for this session (status: {0})".format(before.get("status")))
+    sock_path = before.get("socket", "")
+    if not sock_path:
+        raise SystemExit("server status did not report a socket path")
+
+    print("running server : version {0}, socket {1}".format(before.get("version"), sock_path))
+    print("new binary     : {0} (version {1})".format(binary, version))
+    if not args.yes:
+        print("dry run: pass --yes to hand the running server over to the new binary")
+        return 0
+
+    request = {
+        "id": "fork-handoff",
+        "method": "server.live_handoff",
+        "params": {"import_exe": binary, "expected_version": version},
+    }
+    conn = socket.socket(socket.AF_UNIX)
+    conn.settimeout(RESPONSE_TIMEOUT_SECONDS)
+    conn.connect(sock_path)
+    conn.sendall((json.dumps(request) + "\n").encode())
+    buffer = b""
+    while b"\n" not in buffer:
+        chunk = conn.recv(65536)
+        if not chunk:
+            break
+        buffer += chunk
+    conn.close()
+    try:
+        response = json.loads(buffer.decode() or "{}")
+    except ValueError:
+        raise SystemExit("unreadable handoff response: {0!r}".format(buffer[:300]))
+    if "error" in response or response.get("result", {}).get("type") != "ok":
+        raise SystemExit("handoff refused, the old server keeps running: {0}".format(json.dumps(response)[:600]))
+
+    deadline = time.time() + SETTLE_SECONDS
+    pids: List[str] = []
+    after: Dict[str, str] = {}
+    while time.time() < deadline:
+        pids = import_server_pids(binary)
+        if pids:
+            after = server_status(binary, args.session)
+            if after.get("status") == "running":
+                break
+        time.sleep(0.5)
+    if not pids or after.get("status") != "running":
+        raise SystemExit("handoff answered ok but no server from {0} is running; check `herdr status`".format(binary))
+
+    print("handoff ok     : server pid {0} runs {1}".format(",".join(pids), binary))
+    print("reattach with  : herdr" + (" --session " + args.session if args.session else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

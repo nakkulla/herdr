@@ -1,0 +1,53 @@
+#!/bin/sh
+# Fork-only (see FORK.md). Runs upstream's own PR checks on the candidate
+# checkout (cwd), through the `just` recipes so an upstream recipe change is
+# followed without editing this file. Step classes follow the repo-onboarding
+# skill's references/repo-ops-steps.md.
+#
+# | step                                   | class    |
+# | toolchain lookup                       | blocking |
+# | just lint (fmt + clippy)               | blocking |
+# | just ci-tests (nextest + script tests) | blocking |
+#
+# Left out on purpose: `just windows-lint` (needs the Windows SDK) and the
+# `live_handoff` test binary, which upstream's own macOS CI job also filters.
+set -eu
+
+fail() {
+    printf 'repo-ops verify: %s\n' "$*" >&2
+    exit 1
+}
+
+exec </dev/null
+
+: "${HOME:?HOME is required}"
+[ -f Cargo.toml ] && [ -f justfile ] || fail "cwd is not a herdr checkout"
+
+# The Worker runs inside a Herdr pane with a minimal PATH. Drop the pane's
+# Herdr variables so no test talks to the live server, and resolve the tools
+# explicitly: rustup and zig@0.16 are keg-only, bun lives under ~/.local/bin,
+# and the installer tests need /sbin/sha256sum.
+for name in $(env | sed -n 's/^\(HERDR_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    unset "$name"
+done
+
+brew_prefix=/opt/homebrew
+PATH="$brew_prefix/opt/rustup/bin:$brew_prefix/bin:$HOME/.local/bin:$HOME/.bun/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH
+
+for tool in cargo just cargo-nextest bun python3 sha256sum; do
+    command -v "$tool" >/dev/null 2>&1 || fail "$tool is not available (FORK.md lists the build tools)"
+done
+
+# The vendored libghostty-vt needs the exact Zig the build script names.
+if [ -z "${ZIG:-}" ]; then
+    ZIG="$brew_prefix/opt/zig@0.16/bin/zig"
+fi
+[ -x "$ZIG" ] || fail "Zig is not available at $ZIG (brew install zig@0.16)"
+export ZIG
+
+just lint >&2 || fail "just lint failed (cargo fmt --check or clippy)"
+just ci-tests 'not binary(live_handoff)' >&2 || fail "just ci-tests failed (nextest or script tests)"
+
+printf 'repo-ops verify ok\n'
+exit 0

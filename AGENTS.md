@@ -2,6 +2,12 @@
 
 Terminal based agent runtime for coding agents.
 
+> **Fork notice (nakkulla/herdr).** This checkout is a private custom fork. Read
+> `FORK.md` before anything else; where it differs from this file, `FORK.md` wins.
+> Never open pull requests or issues against, or push to, `herdrdev/herdr`.
+
+@FORK.md
+
 ## Scope and Audience
 
 These instructions are layered.
