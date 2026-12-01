@@ -1370,6 +1370,7 @@ impl ClientShellState {
                 return;
             }
             if let Some(press) = self.workspace_press.take() {
+                self.fork_workspace_row_clicked(&press, mouse.column, mouse.row);
                 self.finish_endpoint_workspace_press(press, outcome);
                 return;
             }
