@@ -57,6 +57,7 @@ pub(crate) fn render_collapsed_sidebar(
     let active_background = workspace_active_background(palette, selected_workspace_id.is_some());
     render_sidebar_background(buffer, area, palette);
     let (workspace_area, divider_y, detail_area) = collapsed_sidebar_sections(area);
+    let (detail_area, toggle) = super::super::fork_sidebar_toggle::reserve(detail_area, config, 0);
     for (index, workspace) in snapshot
         .workspaces
         .iter()
@@ -127,6 +128,11 @@ pub(crate) fn render_collapsed_sidebar(
         detail_area.width,
         detail_area.height.saturating_sub(1),
     );
+    let detail_content = if toggle.is_empty() {
+        detail_content
+    } else {
+        detail_area
+    };
     for (index, pane_id) in super::ordered_agent_pane_ids(snapshot, config.agent_panel_sort)
         .into_iter()
         .take(detail_content.height as usize)
@@ -194,6 +200,7 @@ pub(crate) fn render_collapsed_sidebar(
             Style::default().fg(palette.overlay0)
         },
     );
+    super::super::fork_sidebar_toggle::render_collapsed(buffer, toggle, config, hits);
 }
 
 pub(crate) fn render_sidebar(
@@ -213,6 +220,7 @@ pub(crate) fn render_sidebar(
     };
     let (workspace_area, detail_area) =
         crate::ui::expanded_sidebar_sections(area, state.sidebar_section_split);
+    let (detail_area, toggle) = super::super::fork_sidebar_toggle::reserve(detail_area, config, 3);
     hits.sidebar_section_divider =
         crate::ui::sidebar_section_divider_rect(area, state.sidebar_section_split);
     put_text(
@@ -453,6 +461,7 @@ pub(crate) fn render_sidebar(
         "«",
         Style::default().fg(palette.overlay0),
     );
+    super::super::fork_sidebar_toggle::render_expanded(buffer, toggle, config, hits);
 }
 
 pub(crate) fn workspace_entries(
