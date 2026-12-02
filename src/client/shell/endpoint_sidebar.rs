@@ -22,6 +22,7 @@ pub(super) fn render_collapsed(
     let palette = &config.palette;
     super::render::render_sidebar_background(buffer, area, palette);
     let (workspace_area, divider_y, detail_area) = super::sidebar::collapsed_sidebar_sections(area);
+    let (detail_area, toggle) = super::fork_sidebar_toggle::reserve(detail_area, config, 0);
     let mut total_rows = 0usize;
     let mut selected_row = None;
     let reveal = std::mem::take(state.reveal_navigation_workspace);
@@ -232,6 +233,7 @@ pub(super) fn render_collapsed(
         "»",
         Style::default().fg(palette.overlay0),
     );
+    super::fork_sidebar_toggle::render_collapsed(buffer, toggle, config, hits);
 }
 
 pub(super) fn render_expanded(
@@ -251,6 +253,7 @@ pub(super) fn render_expanded(
     };
     let (workspace_area, detail_area) =
         crate::ui::expanded_sidebar_sections(area, state.sidebar_section_split);
+    let (detail_area, toggle) = super::fork_sidebar_toggle::reserve(detail_area, config, 3);
     hits.sidebar_section_divider =
         crate::ui::sidebar_section_divider_rect(area, state.sidebar_section_split);
     put_text(
@@ -577,6 +580,7 @@ pub(super) fn render_expanded(
         "«",
         Style::default().fg(palette.overlay0),
     );
+    super::fork_sidebar_toggle::render_expanded(buffer, toggle, config, hits);
 }
 
 fn active_endpoint_label<'a>(state: &'a ShellRenderState<'_>) -> &'a str {

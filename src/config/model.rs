@@ -965,6 +965,7 @@ impl<'de> Deserialize<'de> for PaneBordersConfig {
 #[serde(default)]
 pub struct UiConfig {
     pub sidebar_width: u16,
+    pub(crate) sidebar_toggle_rows: u64,
     /// Minimum sidebar width (columns) when expanded. Default: 18.
     pub sidebar_min_width: u16,
     /// Maximum sidebar width (columns) when expanded. Default: 36.
@@ -1226,6 +1227,7 @@ impl Default for UiConfig {
     fn default() -> Self {
         Self {
             sidebar_width: 26,
+            sidebar_toggle_rows: 0,
             sidebar_min_width: 18,
             sidebar_max_width: 36,
             sidebar_start_collapsed: false,
