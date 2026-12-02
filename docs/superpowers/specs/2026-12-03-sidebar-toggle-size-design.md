@@ -1,5 +1,6 @@
 ---
 scope:
+  - src/client/shell.rs
   - src/client/shell/
   - src/config/model.rs
   - FORK.md
@@ -29,7 +30,8 @@ scope:
 - 펼친 사이드바의 접기 버튼은 `(오른쪽 끝−2, 맨 아래 줄)`의 1칸짜리 판정 사각형이고 그 칸에 `«`를 그린다. Bead 본문의 "두 칸"은 실제와 다르다 — src/client/shell/sidebar.rs:442-456, src/client/shell/endpoint_sidebar.rs:566-580
 - 접힌 막대의 펴기 버튼은 맨 아래 줄 가운데의 1칸짜리 판정 사각형이고 `»`를 그린다 — src/client/shell/sidebar.rs:173-197, src/client/shell/endpoint_sidebar.rs:217-235
 - 사이드바는 네 함수 중 하나가 그린다: 엔드포인트가 둘 이상이면 `endpoint_sidebar`의 접힌·펼친 함수, 아니면 `sidebar`의 접힌·펼친 함수. 사이드바 폭이 0이면 아무것도 그리지 않는다 — src/client/shell/render.rs:270-311
-- 접힌 막대 폭은 `compact` 모드 4칸, `hidden` 모드 0칸이고, 터미널 폭이 `mobile_width_threshold` 이하면 사이드바가 없는 한 줄 화면을 쓴다 — src/client/shell/config.rs:393-407
+- 접힌 막대 폭은 `compact` 모드에서 기본 4칸(터미널 폭−1 이하로 제한), `hidden` 모드 0칸이고, 터미널 폭이 `mobile_width_threshold` 이하면 사이드바 없이 위쪽 머리줄(최대 2줄)만 있는 모바일 화면을 쓴다 — src/client/shell/config.rs:393-419
+- 엔드포인트를 쓸 수 없을 때의 화면(연결 대기 화면)은 `render_shell`을 거치지 않고 펼친 렌더 함수 둘 중 하나를 직접 부른다. 접힌 상태나 엔드포인트가 하나인 경우에도 `endpoint_sidebar`의 펼친 함수를 부를 수 있다 — src/client/shell/composition.rs:23-97
 - 펼친 사이드바는 위 구역(spaces)과 아래 구역(agents)으로 나뉘고, 아래 구역은 사이드바 맨 아래 줄까지 간다. 버튼 위치는 아래 구역이 아닌 사이드바 전체 사각형에서 계산한다 — src/ui/sidebar.rs:50-66, src/client/shell/sidebar.rs:214-215, src/client/shell/sidebar.rs:433-447
 - 아래 구역의 에이전트 목록 본문은 구역 머리 3줄 아래부터 구역 끝까지다 — src/client/shell/agent_sidebar.rs:165-170
 - 접힌 막대는 내용 높이가 7줄 미만이면 아래 구역 없이 위 구역만 쓴다. 엔드포인트 하나일 때는 아래 구역의 마지막 줄을 버튼용으로 비워 두고, 여럿일 때는 비우지 않는다 — src/client/shell/sidebar.rs:27-45, src/client/shell/sidebar.rs:124-129, src/client/shell/endpoint_sidebar.rs:209-216, src/client/shell/endpoint_agents.rs:13
@@ -43,7 +45,11 @@ scope:
 - `[ui]` 설정 구조체와 기본값 — src/config/model.rs:965-975, src/config/model.rs:1228-1232
 - `pub(crate)` 설정 필드는 원본 설정 문서 검사가 건너뛴다(`pub name:` 필드만 읽음) — scripts/config_reference_check.py:35
 - `toggle_sidebar` 기본 바인딩은 `prefix+b`이고, 라벨은 바인딩마다 따로 있으며 prefix 바인딩은 `prefix+<키>` 꼴이다 — src/config/model.rs:1209, src/config/keybinds.rs:267-281, src/config/keybinds.rs:1157-1158
-- 사이드바 기본 폭은 26칸, 최소 폭은 18칸이다 — src/config/model.rs:1228-1229
+- 사이드바 기본 폭은 26칸, 기본 최소 폭은 18칸이다. 최소 폭은 설정으로 18보다 작게도 둘 수 있다(최소 ≤ 최대만 검사) — src/config/model.rs:1228-1229, src/config/model.rs:330-336
+- 설정 구역의 역직렬화가 실패하면 진단을 남기고 그 구역을 무효로 표시하며, 클라이언트는 무효 구역을 건너뛰어 이전 값을 유지한다 — src/config/io.rs:543-566, src/client/shell/config.rs:338
+- 탭 줄의 탭은 배경 `palette.surface0`으로 그린다 — src/client/shell/tabs.rs:113-115
+- 펼친 사이드바의 기존 글자 버튼은 소문자 영어 ` new`와 `menu`다 — src/client/shell/sidebar.rs:386-429
+- `repo-ops/script/verify`는 `just lint`와 `just ci-tests 'not binary(live_handoff)'`(nextest에서 `live_handoff` 테스트 바이너리 제외, 유지보수 스크립트 테스트 포함)를 돌린다 — repo-ops/script/verify:49-50
 - 원본 테스트 둘이 판정 사각형 위치의 글자와 색을 확인한다 — src/client/shell/tests/endpoints.rs:354-369, src/client/shell/tests/startup_overlays.rs:692-698
 - 포크의 클라이언트 쪽 선례: 본문은 새 파일, 원본에는 `mod` 한 줄과 호출 몇 줄 — src/client/shell/fork_workspace_menu.rs:1-10, src/client/shell.rs:19
 - 지금 운영 설정은 사이드바를 접힌 채 시작하고 `sidebar_collapsed_mode`를 적지 않는다(`compact`) — `rg -n "sidebar" ~/.config/herdr/config.toml`
@@ -70,7 +76,7 @@ scope:
 
 - 펼친 사이드바: 맨 아래 R줄 × 내용 폭(사이드바 폭에서 오른쪽 구분선 열을 뺀 폭). 구분선 열은 빼므로 버튼 줄에서도
   폭 끌기와 구분선 더블클릭이 원본대로 동작한다.
-- 접힌 막대(`compact`): 맨 아래 R줄 × 막대 폭 전체(4칸). 접힌 막대의 오른쪽 열에는 다른 클릭 대상이 없다.
+- 접힌 막대(`compact`): 맨 아래 R줄 × 실제 막대 폭 전체(기본 4칸). 접힌 막대의 오른쪽 열에는 다른 클릭 대상이 없다.
 
 R은 설정값과 "아래 구역에서 뗄 수 있는 줄 수" 중 작은 값이다. 뗄 수 있는 줄 수는 펼친 사이드바에서 아래 구역 높이에서
 머리 3줄을 뺀 값, 접힌 막대에서 아래 구역 높이다. R이 0이면(창이 아주 낮거나 접힌 막대에 아래 구역이 없을 때) 그
@@ -79,18 +85,26 @@ R은 설정값과 "아래 구역에서 뗄 수 있는 줄 수" 중 작은 값이
 버튼 줄은 버튼 전용이다. 에이전트 목록의 줄, 본문 영역, 스크롤바, 클릭 영역은 모두 버튼 위에서 끝난다. 목록은 버튼
 줄 수만큼 짧아지고, 가려지는 줄이나 버튼에 클릭을 뺏기는 에이전트 줄이 없다.
 
+버튼과 목록 사이에 빈 줄을 두지 않는다. 엔드포인트 하나인 접힌 막대는 원본이 이미 마지막 1줄을 버튼용으로 비우므로,
+R이 1 이상이면 그 1줄을 R에 포함해 목록 높이를 `아래 구역 높이 − R`로 한다(R이 0이면 원본의 1줄 예약 그대로).
+
+목록을 줄이는 일과 버튼을 넓게 그리고 판정을 넓히는 일은 항상 같은 렌더 함수 안에서 함께 적용한다. 그래서 렌더
+함수를 직접 부르는 연결 대기 화면에서도 넓은 버튼이 같은 모양으로 보이고, 목록만 줄거나 버튼만 커지는 화면은 없다.
+
 ### 3.3 모양
 
-- 버튼의 모든 칸을 사이드바 배경과 구별되는 배경색으로 칠한다(예: 탭 줄이 쓰는 `palette.surface0`).
+- 버튼의 칸을 사이드바 배경과 구별되는 배경색으로 칠한다(예: 탭 줄이 쓰는 `palette.surface0`). 칠하는 범위는 오른쪽
+  구분선 열을 뺀 내용 폭이다. 접힌 막대에서 구분선 열은 눌리지만 칠하지 않는다.
 - 펼친 사이드바: 버튼의 줄마다 왼쪽에 `«`를 그리고, 첫 줄에는 ` « hide` 글자와 오른쪽 끝의 단축키 안내를 그린다.
 - 접힌 막대: 버튼의 줄마다 원본과 같은 가운데 열에 `»`를 그린다. 글자와 단축키 안내는 없다.
-  오른쪽 구분선 열은 눌리기만 하고 구분선 그림은 그대로 둔다.
+  오른쪽 구분선 열의 구분선 그림은 그대로 둔다.
 - 단축키 안내는 `toggle_sidebar`의 첫 번째 바인딩 라벨이다(기본 `prefix+b`). `hide` 글자와 한 칸 이상 떨어져 들어갈
   때만 그리고, 안 들어가거나 바인딩이 없으면 안내만 뺀다.
+- 글자는 실제 폭에 맞춰 그린다. 내용 폭이 좁아 ` « hide`가 다 안 들어가면 `hide`를 빼고 `«`만 그린다.
 - 원본이 `»`를 강조색·굵게 그리는 조건에서는 넓은 버튼의 `»`도 같은 스타일로 그린다.
 - `mouse_capture`가 꺼져 있어도 넓은 버튼은 그대로 그린다. 원본도 이때 글자를 그리고, 단축키 안내는 여전히 쓸모가 있다.
 
-결정: 글자는 `hide`로 한다 — 사이드바의 기존 글자(`new`, `menu`)와 같은 소문자 영어이고, 최소 폭 18칸에서도 기본 단축키 안내와 함께 들어간다(대안: `collapse`; 최소 폭에서 안내가 빠진다).
+결정: 글자는 `hide`로 한다 — 사이드바의 기존 글자(`new`, `menu`)와 같은 소문자 영어이고, 기본 최소 폭 18칸에서도 기본 단축키 안내와 함께 들어간다(대안: `collapse`; 기본 최소 폭에서 안내가 빠진다).
 
 화면 예(줄 수 2, 폭 26):
 
@@ -114,10 +128,10 @@ R은 설정값과 "아래 구역에서 뗄 수 있는 줄 수" 중 작은 값이
 - `src/config/model.rs`: 필드와 기본값.
 - `src/client/shell/state.rs`·`config.rs`: 클라이언트 설정 필드, 생성과 재적재 반영.
 - `src/client/shell.rs`: `mod` 한 줄.
-- `src/client/shell/sidebar.rs`·`endpoint_sidebar.rs`: 네 렌더 함수에서 구역을 나눈 직후 아래 구역을 줄이는 한 줄씩.
-- `src/client/shell/render.rs`: 사이드바를 그린 뒤 버튼을 덧그리고 판정 사각형을 바꾸는 호출 한 줄.
+- `src/client/shell/sidebar.rs`·`endpoint_sidebar.rs`: 네 렌더 함수마다 구역을 나눈 직후 아래 구역을 줄이는 한 줄과,
+  함수 끝에서 버튼을 덧그리고 판정 사각형을 바꾸는 한 줄.
 
-`src/client/shell/mouse.rs`와 원본 테스트는 고치지 않는다. 기존 줄을 고치지 않고 새 줄만 더한다. `FORK.md`
+`src/client/shell/mouse.rs`·`render.rs`·`composition.rs`와 원본 테스트는 고치지 않는다. 기존 줄을 고치지 않고 새 줄만 더한다. `FORK.md`
 "포크 변경 목록"에 한 줄을 더한다.
 
 성능: 더하는 일은 화면 한 번에 한 번, 버튼 칸 수(폭 × R)에 비례한다. 창·탭·작업공간 수에 비례하는 루프 안이 아니므로
@@ -133,15 +147,18 @@ R은 설정값과 "아래 구역에서 뗄 수 있는 줄 수" 중 작은 값이
 - 줄 수 2, 접힌 막대: 판정 사각형이 맨 아래 2줄 × 막대 폭이고, 어느 칸을 눌러도 펴진다.
 - 에이전트가 넘치는 목록에서도 에이전트 클릭 영역, 목록 본문, 스크롤바가 버튼 줄과 겹치지 않는다.
 - 펼친 사이드바의 버튼 줄에서 오른쪽 구분선 열을 누르면 접히지 않고 폭 끌기가 시작된다.
-- 단축키 안내: 기본 폭에서 보이고, 최소 폭보다 좁혀 안 들어가면 안내만 빠지고 `hide`는 남는다. 바인딩이 여럿이면
-  첫 번째만, 없으면 안내가 없다.
-- 업데이트 알림이 있을 때 접힌 막대의 넓은 버튼 `»`가 강조색이다.
+- 단축키 안내: 기본 폭에서 보이고, 라벨이 길어 안 들어가면 안내만 빠지고 `hide`는 남는다. 바인딩이 여럿이면
+  첫 번째만, 없으면 안내가 없다. 내용 폭이 ` « hide`보다 좁으면 `«`만 남는다.
+- 업데이트 알림이 있을 때 접힌 막대의 넓은 버튼 `»`: 엔드포인트가 하나면 강조색·굵게, 여럿이면 원본과 같은 보통 색이다.
+- 엔드포인트 하나인 접힌 막대에서 줄 수 2일 때 목록과 버튼 사이에 빈 줄이 없다(목록 높이 = 아래 구역 높이 − 2).
+- 접힌 막대의 버튼 줄에서 구분선 열은 눌리지만 배경색이 칠해지지 않고 구분선 글자가 남는다.
+- 연결 대기 화면에서도 줄 수 2의 넓은 버튼이 그려지고 눌리며, 목록이 버튼 줄과 겹치지 않는다.
 - 높이가 모자라면 R이 줄고, 뗄 줄이 없으면 원본 모양이다.
 - 설정 재적재로 0 ↔ 2를 오가면 다음 화면에 반영된다.
 - 설정 파싱: 기본 0, 적은 값 읽기.
 
 검증 묶음:
-1. `repo-ops/script/verify`(lint + nextest 전체).
+1. `repo-ops/script/verify`(`just lint`와, `live_handoff` 테스트 바이너리를 뺀 nextest 및 유지보수 스크립트 테스트).
 2. 착지 전 격리 세션 시험(FORK.md "빌드 도구"의 방식): `HERDR_*` 환경을 지우고 `sidebar_toggle_rows = 2`를 적은 임시
    설정(`HERDR_CONFIG_PATH`)으로 릴리스 빌드의 이름 있는 세션을 herdr 창에 띄운다. 그 창의 화면을 읽어 펼친 상태와
    접힌 상태의 버튼이 2줄로 보이는지, 단축키 안내가 보이는지 확인한다. 클릭은 그 창에 SGR 마우스 입력을 보내 버튼
