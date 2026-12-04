@@ -216,6 +216,30 @@ fn either_header_row_opens_and_closes_and_member_click_focuses() {
 }
 
 #[test]
+fn expanded_toggle_takes_precedence_over_an_overlapping_folder_header() {
+    for open in [false, true] {
+        let mut state = state(&config(FOLDER, 0), 4);
+        if open {
+            state.open_agent_folders.insert("worker".into());
+        }
+        let buffer = draw(&mut state, 10);
+        let toggle = state.hits.sidebar_toggle;
+        let point = (toggle.x, toggle.y);
+        assert_eq!(buffer[point].symbol(), "«");
+        assert!(state
+            .hits
+            .agent_folders
+            .iter()
+            .any(|(rect, label)| label == "worker" && contains(*rect, point)));
+
+        click(&mut state, point.0, point.1);
+
+        assert!(state.sidebar_collapsed);
+        assert_eq!(state.open_agent_folders.contains("worker"), open);
+    }
+}
+
+#[test]
 fn compact_block_wraps_preserves_agent_numbers_and_respects_toggle_rows() {
     for toggle_rows in [0, 2] {
         let mut state = state(&config(FOLDER, toggle_rows), 30);

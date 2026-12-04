@@ -309,6 +309,9 @@ impl ClientShellState {
         point: (u16, u16),
         outcome: &mut ClientShellInput,
     ) -> FolderClick {
+        if contains(self.hits.sidebar_toggle, point) {
+            return FolderClick::Miss;
+        }
         let Some((_, label)) = self
             .hits
             .agent_folders
