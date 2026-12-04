@@ -1,0 +1,332 @@
+use std::cmp::Reverse;
+
+use super::agent_sidebar::{
+    agent_row, render_agent_list, render_agent_panel_header, render_agent_row,
+};
+use super::render::{put_text, ShellRenderState};
+use super::*;
+use crate::api::schema::AgentStatus;
+use crate::config::AgentPanelSortConfig;
+use crate::protocol::ClientShellAgent;
+
+pub(super) struct AgentFolder {
+    label: String,
+    tokens: Vec<String>,
+    exclude_tokens: Vec<String>,
+}
+
+impl AgentFolder {
+    pub(super) fn from_config(config: &Config) -> Vec<Self> {
+        config
+            .ui
+            .agent_folders
+            .iter()
+            .filter(|folder| !folder.label.is_empty() && !folder.tokens.is_empty())
+            .map(|folder| Self {
+                label: folder.label.clone(),
+                tokens: folder.tokens.clone(),
+                exclude_tokens: folder.exclude_tokens.clone(),
+            })
+            .collect()
+    }
+
+    fn contains(&self, agent: &ClientShellAgent) -> bool {
+        let has_token = |name: &String| agent.tokens.iter().any(|(token, _)| token == name);
+        self.tokens.iter().any(has_token) && !self.exclude_tokens.iter().any(has_token)
+    }
+}
+
+struct GroupedAgents<'a> {
+    members: Vec<Vec<&'a ClientShellAgent>>,
+    outside: Vec<&'a ClientShellAgent>,
+}
+
+impl<'a> GroupedAgents<'a> {
+    fn new(snapshot: &'a ClientShellSnapshot, config: &ClientShellConfig) -> Option<Self> {
+        if config.agent_folders.is_empty() || snapshot.agent_view_label.is_some() {
+            return None;
+        }
+        let mut members = vec![Vec::new(); config.agent_folders.len()];
+        let mut outside = Vec::new();
+        for agent in &snapshot.agents {
+            if let Some(index) = config
+                .agent_folders
+                .iter()
+                .position(|folder| folder.contains(agent))
+            {
+                members[index].push(agent);
+            } else {
+                outside.push(agent);
+            }
+        }
+        if outside.len() == snapshot.agents.len() {
+            return None;
+        }
+        if config.agent_panel_sort == AgentPanelSortConfig::Priority {
+            for agents in members.iter_mut().chain(std::iter::once(&mut outside)) {
+                // Match ordered_agent_pane_ids within each partition.
+                agents.sort_by_key(|agent| {
+                    (
+                        Reverse(status_priority(agent.agent_status)),
+                        Reverse(agent.state_change_seq),
+                    )
+                });
+            }
+        }
+        Some(Self { members, outside })
+    }
+}
+
+const PANEL_HEADER_ROWS: u16 = 3;
+const FOLDER_ROWS: u16 = 2;
+const FOLDER_INDENT: u16 = 2;
+
+fn take_folder_rows(body: &mut Rect) -> Rect {
+    let height = body.height.min(FOLDER_ROWS);
+    let head = Rect::new(body.x, body.y, body.width, height);
+    body.y = head.bottom();
+    body.height -= height;
+    head
+}
+
+fn status_style(status: AgentStatus, config: &ClientShellConfig) -> Style {
+    let style = Style::default().fg(status_color(status, &config.palette));
+    if status == AgentStatus::Blocked {
+        style.add_modifier(Modifier::BOLD)
+    } else {
+        style
+    }
+}
+
+fn render_symbols(
+    buffer: &mut Buffer,
+    area: Rect,
+    members: &[&ClientShellAgent],
+    config: &ClientShellConfig,
+) {
+    if area.is_empty() {
+        return;
+    }
+    let width = usize::from(area.width);
+    let capacity = width * usize::from(area.height);
+    let overflow = members.len() > capacity;
+    // Priority passes preserve agent order within each status without sorting or copying members.
+    let ordered = (0..=status_priority(AgentStatus::Blocked))
+        .rev()
+        .flat_map(|priority| {
+            members
+                .iter()
+                .map(|agent| agent.agent_status)
+                .filter(move |status| status_priority(*status) == priority)
+        });
+    let symbols = ordered
+        .take(capacity - usize::from(overflow))
+        .map(|status| {
+            (
+                status_icon(status, config.status_indicators),
+                status_style(status, config),
+            )
+        })
+        .chain(overflow.then_some(("+", Style::default().fg(config.palette.overlay0))));
+    for (index, (symbol, style)) in symbols.enumerate() {
+        put_text(
+            buffer,
+            area.x + (index % width) as u16,
+            area.y + (index / width) as u16,
+            1,
+            symbol,
+            style,
+        );
+    }
+}
+
+pub(super) fn render_compact<'a>(
+    buffer: &mut Buffer,
+    mut body: Rect,
+    snapshot: &'a ClientShellSnapshot,
+    config: &ClientShellConfig,
+    hits: &mut ShellHitMap,
+) -> (Rect, HashSet<&'a str>) {
+    if body.is_empty() {
+        return (body, HashSet::new());
+    }
+    let Some(agents) = GroupedAgents::new(snapshot, config) else {
+        return (body, HashSet::new());
+    };
+    let mut folder_members = HashSet::new();
+    for (folder, members) in config.agent_folders.iter().zip(&agents.members) {
+        if members.is_empty() {
+            continue;
+        }
+        folder_members.extend(members.iter().map(|agent| agent.pane_id.as_str()));
+        if body.is_empty() {
+            continue;
+        }
+        let head = take_folder_rows(&mut body);
+        if members.iter().any(|agent| agent.focused) {
+            buffer.set_style(head, Style::default().bg(config.palette.active_row_bg));
+        }
+        render_symbols(buffer, head, members, config);
+        hits.agent_folders.push((head, folder.label.clone()));
+    }
+    (body, folder_members)
+}
+
+pub(super) fn render_expanded(
+    buffer: &mut Buffer,
+    area: Rect,
+    snapshot: &ClientShellSnapshot,
+    config: &ClientShellConfig,
+    state: &mut ShellRenderState<'_>,
+    hits: &mut ShellHitMap,
+) -> Rect {
+    if area.width == 0 || area.height <= PANEL_HEADER_ROWS {
+        return area;
+    }
+    let Some(agents) = GroupedAgents::new(snapshot, config) else {
+        return area;
+    };
+    render_agent_panel_header(buffer, area, None, config, hits);
+    let mut body = Rect::new(
+        area.x,
+        area.y + PANEL_HEADER_ROWS,
+        area.width,
+        area.height - PANEL_HEADER_ROWS,
+    );
+    let mut rows = Vec::new();
+    for (folder, members) in config.agent_folders.iter().zip(&agents.members) {
+        if members.is_empty() {
+            continue;
+        }
+        let open = state.open_agent_folders.contains(&folder.label);
+        if open {
+            rows.extend(members.iter().filter_map(|agent| {
+                agent_row(snapshot, &agent.pane_id, config, None).map(|row| (FOLDER_INDENT, row))
+            }));
+        }
+        if !body.is_empty() {
+            let head = take_folder_rows(&mut body);
+            render_header(buffer, head, folder, members, open, config);
+            hits.agent_folders.push((head, folder.label.clone()));
+        }
+    }
+    rows.extend(
+        agents.outside.iter().filter_map(|agent| {
+            agent_row(snapshot, &agent.pane_id, config, None).map(|row| (0, row))
+        }),
+    );
+    // The shared list renderer starts its body three rows below the area it receives.
+    let list_area = Rect::new(
+        body.x,
+        body.y - PANEL_HEADER_ROWS,
+        body.width,
+        body.height + PANEL_HEADER_ROWS,
+    );
+    render_agent_list(
+        buffer,
+        list_area,
+        &rows,
+        None,
+        config,
+        state.agent_scroll,
+        hits,
+        |(_, row)| row.rows.len(),
+        |buffer, rect, (indent, row), hits| {
+            hits.agents.push((rect, row.pane_id.clone()));
+            if *indent > 0 && row.focused {
+                buffer.set_style(rect, Style::default().bg(config.palette.active_row_bg));
+            }
+            render_agent_row(
+                buffer,
+                Rect::new(
+                    rect.x + (*indent).min(rect.width),
+                    rect.y,
+                    rect.width.saturating_sub(*indent),
+                    rect.height,
+                ),
+                row,
+                config,
+            );
+        },
+    );
+
+    // The original panel call below this hook is only needed when no folders are drawn.
+    Rect { height: 0, ..area }
+}
+
+fn render_header(
+    buffer: &mut Buffer,
+    head: Rect,
+    folder: &AgentFolder,
+    members: &[&ClientShellAgent],
+    open: bool,
+    config: &ClientShellConfig,
+) {
+    if !open && members.iter().any(|agent| agent.focused) {
+        buffer.set_style(head, Style::default().bg(config.palette.active_row_bg));
+    }
+    let style = if members
+        .iter()
+        .any(|agent| agent.agent_status == AgentStatus::Blocked)
+    {
+        status_style(AgentStatus::Blocked, config)
+    } else {
+        Style::default().fg(config.palette.subtext0)
+    };
+    let arrow = if open { '▾' } else { '▸' };
+    put_text(
+        buffer,
+        head.x,
+        head.y,
+        head.width,
+        &format!(" {arrow} {}", folder.label),
+        style,
+    );
+    if head.height == FOLDER_ROWS && head.width > FOLDER_INDENT {
+        render_symbols(
+            buffer,
+            Rect::new(
+                head.x + FOLDER_INDENT,
+                head.y + 1,
+                head.width - FOLDER_INDENT,
+                1,
+            ),
+            members,
+            config,
+        );
+    }
+}
+
+pub(super) enum FolderClick {
+    Miss,
+    Toggled,
+    ExpandSidebar,
+}
+
+impl ClientShellState {
+    pub(super) fn click_agent_folder(
+        &mut self,
+        point: (u16, u16),
+        outcome: &mut ClientShellInput,
+    ) -> FolderClick {
+        let Some((_, label)) = self
+            .hits
+            .agent_folders
+            .iter()
+            .find(|(rect, _)| contains(*rect, point))
+        else {
+            return FolderClick::Miss;
+        };
+        outcome.repaint = true;
+        if self.sidebar_collapsed {
+            self.open_agent_folders.insert(label.clone());
+            self.agent_scroll = 0;
+            return FolderClick::ExpandSidebar;
+        }
+        if !self.open_agent_folders.remove(label) {
+            self.open_agent_folders.insert(label.clone());
+            self.agent_scroll = 0;
+        }
+        FolderClick::Toggled
+    }
+}

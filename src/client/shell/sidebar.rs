@@ -133,11 +133,21 @@ pub(crate) fn render_collapsed_sidebar(
     } else {
         detail_area
     };
+    let (detail_content, folder_members) = super::super::fork_agent_folders::render_compact(
+        buffer,
+        detail_content,
+        snapshot,
+        config,
+        hits,
+    );
     for (index, pane_id) in super::ordered_agent_pane_ids(snapshot, config.agent_panel_sort)
         .into_iter()
+        .enumerate()
+        .filter(|(_, pane_id)| !folder_members.contains(pane_id.as_str()))
         .take(detail_content.height as usize)
         .enumerate()
     {
+        let (original_index, pane_id) = pane_id;
         let Some(agent) = snapshot
             .agents
             .iter()
@@ -151,6 +161,7 @@ pub(crate) fn render_collapsed_sidebar(
             detail_content.width,
             1,
         );
+        let index = original_index;
         if agent.focused {
             buffer.set_style(rect, Style::default().bg(palette.active_row_bg));
         }
@@ -438,6 +449,14 @@ pub(crate) fn render_sidebar(
         }
     }
 
+    let detail_area = super::super::fork_agent_folders::render_expanded(
+        buffer,
+        detail_area,
+        snapshot,
+        config,
+        state,
+        hits,
+    );
     super::render_agent_panel(
         buffer,
         detail_area,

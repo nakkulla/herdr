@@ -252,6 +252,7 @@ mod close_tab;
 mod copy;
 mod endpoint_requests;
 mod endpoints;
+mod fork_agent_folders;
 mod fork_sidebar_toggle;
 mod graphics;
 mod input_conformance;
