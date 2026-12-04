@@ -962,10 +962,19 @@ impl<'de> Deserialize<'de> for PaneBordersConfig {
 }
 
 #[derive(Debug, Deserialize)]
+pub(crate) struct AgentFolderConfig {
+    pub(crate) label: String,
+    pub(crate) tokens: Vec<String>,
+    #[serde(default)]
+    pub(crate) exclude_tokens: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
     pub sidebar_width: u16,
     pub(crate) sidebar_toggle_rows: u64,
+    pub(crate) agent_folders: Vec<AgentFolderConfig>,
     /// Minimum sidebar width (columns) when expanded. Default: 18.
     pub sidebar_min_width: u16,
     /// Maximum sidebar width (columns) when expanded. Default: 36.
@@ -1228,6 +1237,7 @@ impl Default for UiConfig {
         Self {
             sidebar_width: 26,
             sidebar_toggle_rows: 0,
+            agent_folders: Vec::new(),
             sidebar_min_width: 18,
             sidebar_max_width: 36,
             sidebar_start_collapsed: false,

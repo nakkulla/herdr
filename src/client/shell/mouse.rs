@@ -1941,6 +1941,13 @@ impl ClientShellState {
                 self.workspace_press = None;
                 self.tab_press = None;
                 self.chrome_drag = None;
+                let point = match self.click_agent_folder(point, outcome) {
+                    super::fork_agent_folders::FolderClick::Miss => point,
+                    super::fork_agent_folders::FolderClick::Toggled => return,
+                    super::fork_agent_folders::FolderClick::ExpandSidebar => {
+                        (self.hits.sidebar_toggle.x, self.hits.sidebar_toggle.y)
+                    }
+                };
                 // The toggle is painted over the agent scrollbar's last cell.
                 if super::contains(self.hits.sidebar_toggle, point) {
                     self.sidebar_collapsed = !self.sidebar_collapsed;
