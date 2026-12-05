@@ -4,13 +4,20 @@
 //! Optional pane screen history is stored separately at `session-history.json`.
 //! Installed plugins are persisted separately at `plugins.json`.
 
+mod fork_pane_tokens;
+pub(crate) use fork_pane_tokens::{RestoreView, StoredSession};
 mod io;
 pub mod plugin_registry;
 mod restore;
 mod snapshot;
 mod writer;
 
-pub use self::io::{clear_history, load, load_history};
+#[cfg(test)]
+pub use self::io::load;
+pub(crate) use self::io::load_with_tokens;
+pub use self::io::{clear_history, load_history};
+#[cfg(test)]
+mod fork_pane_tokens_tests;
 pub use self::restore::restore;
 pub(crate) use self::restore::restored_worktree_space_membership;
 #[cfg(unix)]

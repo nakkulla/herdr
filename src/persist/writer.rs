@@ -35,9 +35,19 @@ impl SessionWriter {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn save(
         &mut self,
         snapshot: &SessionSnapshot,
+        history: Option<&SessionHistorySnapshot>,
+    ) {
+        self.save_serialized(snapshot, snapshot.workspaces.len(), history)
+    }
+
+    pub(crate) fn save_serialized(
+        &mut self,
+        snapshot: &impl serde::Serialize,
+        workspace_count: usize,
         history: Option<&SessionHistorySnapshot>,
     ) {
         let result = self.preserve_unloaded().and_then(|()| {
@@ -55,7 +65,7 @@ impl SessionWriter {
         if let Err(err) = super::io::save_history_to_path(&history_path, history) {
             crate::logging::session_save_failed(&history_path, &err.to_string());
         }
-        crate::logging::session_saved(&self.path, snapshot.workspaces.len());
+        crate::logging::session_saved(&self.path, workspace_count);
     }
 
     pub(crate) fn clear(&mut self) {

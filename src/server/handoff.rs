@@ -40,7 +40,7 @@ pub(crate) struct HandoffManifest {
     pub source_protocol: u32,
     pub expected_version: Option<String>,
     pub expected_protocol: Option<u32>,
-    pub snapshot: crate::persist::SessionSnapshot,
+    pub snapshot: crate::persist::StoredSession,
     pub panes: Vec<crate::handoff_runtime::HandoffRuntimeState>,
     /// An outer window title set over the API outlives the server that took the
     /// call, so a handoff carries it rather than falling back to the config.
@@ -306,7 +306,7 @@ pub(crate) fn report_owned(stream: &mut UnixStream) -> io::Result<()> {
 
 #[cfg(unix)]
 pub(crate) fn manifest_for(
-    snapshot: crate::persist::SessionSnapshot,
+    snapshot: impl Into<crate::persist::StoredSession>,
     panes: Vec<crate::handoff_runtime::HandoffRuntimeState>,
     expected_protocol: Option<u32>,
     expected_version: Option<String>,
@@ -319,7 +319,7 @@ pub(crate) fn manifest_for(
         source_protocol: crate::protocol::PROTOCOL_VERSION,
         expected_version,
         expected_protocol,
-        snapshot,
+        snapshot: snapshot.into(),
         panes,
         api_window_title,
         host_shutdown_intent,

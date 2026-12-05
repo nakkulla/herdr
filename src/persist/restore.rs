@@ -36,6 +36,7 @@ struct PaneRestoreStartup<'a> {
 }
 
 struct RestoreRuntimeContext<'a> {
+    tokens: Option<&'a super::fork_pane_tokens::PaneTokens>,
     scrollback_limit_bytes: usize,
     shell_config: crate::pane::PaneShellConfig<'a>,
     resume_agents_on_restore: bool,
@@ -63,8 +64,8 @@ type RestoredTab = (
 type RestoreFailures<T> = (T, usize);
 
 /// Restore workspaces from a snapshot. Each pane gets a fresh shell in its saved cwd.
-pub fn restore(
-    snapshot: &SessionSnapshot,
+pub fn restore<'a>(
+    snapshot: impl Into<super::RestoreView<'a>>,
     history: Option<&SessionHistorySnapshot>,
     rows: u16,
     cols: u16,
@@ -78,7 +79,7 @@ pub fn restore(
 ) -> RestoredSession {
     let mut imported_panes = HashMap::new();
     restore_with_imports(
-        snapshot,
+        snapshot.into(),
         history,
         rows,
         cols,
@@ -93,8 +94,8 @@ pub fn restore(
 }
 
 #[cfg(unix)]
-pub fn restore_handoff(
-    snapshot: &SessionSnapshot,
+pub fn restore_handoff<'a>(
+    snapshot: impl Into<super::RestoreView<'a>>,
     scrollback_limit_bytes: usize,
     default_shell: &str,
     shell_mode: crate::config::ShellModeConfig,
@@ -104,7 +105,7 @@ pub fn restore_handoff(
     render_dirty: Arc<RenderSignal>,
 ) -> std::io::Result<RestoredSession> {
     restore_with_imports_strict(
-        snapshot,
+        snapshot.into(),
         None,
         24,
         80,
@@ -187,7 +188,7 @@ fn collect_layout_snapshot_pane_ids(node: &LayoutSnapshot, ids: &mut Vec<u32>) {
 
 #[cfg(unix)]
 fn restore_with_imports_strict(
-    snapshot: &SessionSnapshot,
+    snapshot: super::RestoreView<'_>,
     history: Option<&SessionHistorySnapshot>,
     rows: u16,
     cols: u16,
@@ -227,7 +228,7 @@ fn restore_with_imports_strict(
 }
 
 fn restore_with_imports(
-    snapshot: &SessionSnapshot,
+    snapshot: super::RestoreView<'_>,
     history: Option<&SessionHistorySnapshot>,
     rows: u16,
     cols: u16,
@@ -256,7 +257,7 @@ fn restore_with_imports(
 }
 
 fn restore_with_imports_and_failures(
-    snapshot: &SessionSnapshot,
+    snapshot: super::RestoreView<'_>,
     history: Option<&SessionHistorySnapshot>,
     rows: u16,
     cols: u16,
@@ -268,6 +269,7 @@ fn restore_with_imports_and_failures(
     render_notify: Arc<Notify>,
     render_dirty: Arc<RenderSignal>,
 ) -> RestoreFailures<RestoredSession> {
+    let super::RestoreView { snapshot, tokens } = snapshot;
     let history = history.filter(|history| {
         let matches = history.layout_fingerprint.is_some()
             && history.layout_fingerprint == super::snapshot::layout_fingerprint(snapshot);
@@ -283,6 +285,7 @@ fn restore_with_imports_and_failures(
     let mut failed_imports = 0;
     for (idx, ws_snap) in snapshot.workspaces.iter().enumerate() {
         let runtime_context = RestoreRuntimeContext {
+            tokens,
             scrollback_limit_bytes,
             shell_config,
             resume_agents_on_restore,
@@ -620,6 +623,13 @@ fn restore_tab(
                     std::time::Instant::now(),
                 );
             }
+            if let Some((tokens, old_id)) = runtime_context
+                .tokens
+                .zip(old_id)
+                .filter(|_| saved_pane.is_some())
+            {
+                tokens.apply(*old_id, &mut terminal);
+            }
             panes.insert(*id, PaneState::new(terminal_id));
             terminals.push(terminal);
             continue;
@@ -727,6 +737,13 @@ fn restore_tab(
                     terminal.restore_handoff_agent_state(agent_state);
                 }
                 panes.insert(*id, PaneState::new(terminal_id.clone()));
+                if let Some((tokens, old_id)) = runtime_context
+                    .tokens
+                    .zip(old_id)
+                    .filter(|_| saved_pane.is_some())
+                {
+                    tokens.apply(*old_id, &mut terminal);
+                }
                 terminal_runtimes.insert(terminal_id, runtime);
                 terminals.push(terminal);
             }

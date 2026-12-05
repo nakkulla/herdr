@@ -5,7 +5,7 @@ use super::{App, SESSION_SAVE_DEBOUNCE};
 enum SessionSaveJob {
     Clear,
     Save {
-        snapshot: crate::persist::SessionSnapshot,
+        snapshot: crate::persist::StoredSession,
         history: Option<crate::persist::SessionHistorySnapshot>,
     },
 }
@@ -41,13 +41,7 @@ impl App {
         if self.state.workspaces.is_empty() {
             SessionSaveJob::Clear
         } else {
-            let snapshot = crate::persist::capture(
-                &self.state.workspaces,
-                &self.state.terminals,
-                &self.terminal_runtimes,
-                self.state.active,
-                self.state.selected,
-            );
+            let snapshot = self.capture_stored_session();
             let history = self.persist_pane_history.then(|| {
                 crate::persist::capture_history(
                     &snapshot,
@@ -142,6 +136,8 @@ fn run_session_save_job(
     };
     match job {
         SessionSaveJob::Clear => writer.clear(),
-        SessionSaveJob::Save { snapshot, history } => writer.save(&snapshot, history.as_ref()),
+        SessionSaveJob::Save { snapshot, history } => {
+            writer.save_serialized(&snapshot, snapshot.workspaces.len(), history.as_ref())
+        }
     }
 }

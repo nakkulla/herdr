@@ -14,6 +14,12 @@ mod api;
 #[cfg(test)]
 pub(crate) use api::test_support::exiting_test_command;
 mod api_helpers;
+pub(crate) fn normalize_saved_token(
+    tokens: std::collections::HashMap<String, Option<String>>,
+) -> Result<std::collections::HashMap<String, Option<String>>, String> {
+    api_helpers::normalize_metadata_tokens(tokens)
+}
+pub(crate) const MAX_SAVED_TOKENS: usize = api_helpers::MAX_METADATA_TOKEN_KEYS_PER_RESOURCE;
 pub(crate) use api_helpers::limit_snapshot_lines;
 mod creation;
 mod custom_commands;
@@ -142,6 +148,7 @@ pub struct App {
     pub(crate) agent_metadata_deadline: Option<Instant>,
     pub(crate) pending_agent_resume_deadline: Option<Instant>,
     startup_per_agent_delay: Duration,
+    pub(crate) persist_pane_metadata_tokens: bool,
     pub(crate) keep_workspace_on_last_close: bool,
     pinned_workspaces: Vec<String>,
     workspace_order_by_name: bool,
@@ -405,7 +412,10 @@ impl App {
         // Try to restore previous session
         let mut restored_terminals = std::collections::HashMap::new();
         let mut restored_terminal_runtimes = crate::terminal::TerminalRuntimeRegistry::new();
-        let snapshot = policy.restore_session.then(crate::persist::load).flatten();
+        let snapshot = policy
+            .restore_session
+            .then(|| crate::persist::load_with_tokens(config.session.persist_pane_metadata_tokens))
+            .flatten();
         let mut plugin_installation_leases = crate::plugin_installations::Leases::new();
         let mut plugin_installation_cleanup_allowed = true;
         if policy.persist_plugin_registry {
@@ -433,7 +443,7 @@ impl App {
                 .then(crate::persist::load_history)
                 .flatten();
             let (ws, terminals, terminal_runtimes) = crate::persist::restore(
-                &snap,
+                snap.view(config.session.persist_pane_metadata_tokens),
                 history.as_ref(),
                 24,
                 80,
@@ -658,6 +668,7 @@ impl App {
             startup_per_agent_delay: Duration::from_millis(
                 config.session.startup_per_agent_delay_ms.into(),
             ),
+            persist_pane_metadata_tokens: config.session.persist_pane_metadata_tokens,
             keep_workspace_on_last_close: config.session.keep_workspace_on_last_close,
             pinned_workspaces: config.session.pinned_workspaces.clone(),
             workspace_order_by_name: config.session.fork_workspace_order_by_name(),
@@ -700,7 +711,7 @@ impl App {
         config_diagnostic: Option<String>,
         api_rx: tokio::sync::mpsc::UnboundedReceiver<crate::api::ApiRequestMessage>,
         event_hub: crate::api::EventHub,
-        snapshot: &crate::persist::SessionSnapshot,
+        snapshot: &crate::persist::StoredSession,
         imports: &mut std::collections::HashMap<
             u32,
             crate::handoff_runtime::ImportedHandoffRuntime,
@@ -721,7 +732,7 @@ impl App {
             app.plugin_installation_cleanup_allowed = false;
         }
         let (workspaces, terminals, runtimes) = crate::persist::restore_handoff(
-            snapshot,
+            snapshot.view(config.session.persist_pane_metadata_tokens),
             config.advanced.scrollback_limit_bytes,
             &config.terminal.default_shell,
             config.terminal.shell_mode,
@@ -930,6 +941,10 @@ impl App {
         }
 
         if !invalid_section("session") {
+            if self.persist_pane_metadata_tokens != config.session.persist_pane_metadata_tokens {
+                self.persist_pane_metadata_tokens = config.session.persist_pane_metadata_tokens;
+                self.state.mark_session_dirty();
+            }
             self.keep_workspace_on_last_close = config.session.keep_workspace_on_last_close;
             self.pinned_workspaces = config.session.pinned_workspaces.clone();
             self.workspace_order_by_name = config.session.fork_workspace_order_by_name();
