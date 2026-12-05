@@ -333,3 +333,73 @@ impl ClientShellState {
         FolderClick::Toggled
     }
 }
+
+#[cfg(test)]
+mod fork_pane_tokens_tests {
+    use super::*;
+    use crate::app::{App, AppPolicy};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn pending_worker_returns_to_its_folder() {
+        let config: Config = toml::from_str(
+            "[[ui.agent_folders]]\nlabel='Worker'\ntokens=['bdui_session_lane_bead']",
+        )
+        .unwrap();
+        let mut app = App::new(
+            &config,
+            AppPolicy::TEST,
+            None,
+            tokio::sync::mpsc::unbounded_channel().1,
+            Default::default(),
+        );
+        let mut saved: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/session/current-herdr-session.json"
+        ))
+        .unwrap();
+        saved["workspaces"].as_array_mut().unwrap().truncate(1);
+        saved["workspaces"][0]["tabs"]
+            .as_array_mut()
+            .unwrap()
+            .truncate(1);
+        let pane = &mut saved["workspaces"][0]["tabs"][0]["panes"]["1"];
+        pane["cwd"] = json!(std::env::current_dir().unwrap());
+        pane["agent_session"] =
+            json!({"source":"herdr:codex","agent":"codex","kind":"id","value":"restored-worker"});
+        let legacy: crate::persist::StoredSession = serde_json::from_value(saved.clone()).unwrap();
+        saved["pane_metadata_tokens"] = json!({"1":{"bdui_session_lane_bead":"unit-01"}});
+        let tagged: crate::persist::StoredSession = serde_json::from_value(saved).unwrap();
+        for (stored, member) in [(&legacy, false), (&tagged, true)] {
+            let (ws, terminals, runtimes) = crate::persist::restore(
+                stored.view(true),
+                None,
+                24,
+                80,
+                4096,
+                "/bin/sh",
+                crate::config::ShellModeConfig::NonLogin,
+                true,
+                app.event_tx.clone(),
+                app.render_notify.clone(),
+                app.render_dirty.clone(),
+            );
+            assert!(runtimes.is_empty());
+            assert!(terminals
+                .values()
+                .next()
+                .unwrap()
+                .pending_agent_resume_plan
+                .is_some());
+            app.state.workspaces = ws;
+            app.state.terminals = terminals;
+            app.state.active = Some(0);
+            let projected = crate::server::client_shell::snapshot(&app, "test", 1, None, None);
+            assert_eq!(projected.agents.len(), 1);
+            let groups = GroupedAgents::new(&projected, &ClientShellConfig::from_config(&config));
+            assert_eq!(
+                groups.map(|g| g.members[0].len()).unwrap_or_default(),
+                usize::from(member)
+            );
+        }
+    }
+}

@@ -4,7 +4,7 @@ use crate::app;
 use crate::protocol::{self, FrameData};
 
 #[cfg(test)]
-pub(super) fn snapshot(
+pub(crate) fn snapshot(
     app: &app::App,
     boot_id: &str,
     revision: u64,

@@ -1836,6 +1836,8 @@ impl App {
                 );
             }
         }
+        let before = (self.persist_pane_metadata_tokens && tokens.is_some())
+            .then(|| terminal.metadata_tokens.permanent_values());
         let token_changed = tokens.is_some_and(|tokens| {
             let changed = terminal
                 .metadata_tokens
@@ -1846,6 +1848,9 @@ impl App {
             changed
         });
 
+        if before.is_some_and(|before| before != terminal.metadata_tokens.permanent_values()) {
+            self.state.mark_session_dirty();
+        }
         if presentation_requested {
             self.handle_internal_event(crate::events::AppEvent::HookMetadataReported {
                 pane_id,

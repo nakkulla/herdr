@@ -3,9 +3,12 @@ use std::path::{Path, PathBuf};
 
 use tracing::warn;
 
+#[cfg(test)]
+use super::SessionSnapshot;
+
 use super::snapshot::{
     parse_history_snapshot, parse_snapshot, snapshot_file_version, SessionHistorySnapshot,
-    SessionSnapshot, SNAPSHOT_VERSION,
+    SNAPSHOT_VERSION,
 };
 
 pub(super) fn session_path() -> PathBuf {
@@ -42,7 +45,7 @@ fn resolve_write_target(path: &Path) -> std::io::Result<PathBuf> {
     Ok(current)
 }
 
-pub(super) fn save_to_path(path: &Path, snapshot: &SessionSnapshot) -> std::io::Result<()> {
+pub(super) fn save_to_path(path: &Path, snapshot: &impl serde::Serialize) -> std::io::Result<()> {
     save_json_to_path(path, snapshot)
 }
 
@@ -91,7 +94,12 @@ pub fn clear_history() {
     }
 }
 
-pub fn load() -> Option<SessionSnapshot> {
+#[cfg(test)]
+pub fn load() -> Option<super::SessionSnapshot> {
+    load_with_tokens(false).map(|stored| stored.snapshot)
+}
+
+pub(crate) fn load_with_tokens(enabled: bool) -> Option<super::StoredSession> {
     let path = session_path();
     let content = match std::fs::read_to_string(&path) {
         Ok(content) => content,
@@ -111,7 +119,14 @@ pub fn load() -> Option<SessionSnapshot> {
         }
     };
     match parse_snapshot(&content) {
-        Ok(snapshot) => Some(snapshot),
+        Ok(snapshot) => Some(super::StoredSession {
+            snapshot,
+            tokens: if enabled {
+                serde_json::from_str(&content).unwrap_or_default()
+            } else {
+                Default::default()
+            },
+        }),
         Err(err) => {
             if let Some(version) = snapshot_file_version(&content) {
                 if version > SNAPSHOT_VERSION {

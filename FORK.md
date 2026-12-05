@@ -74,6 +74,7 @@ git diff --stat "$(git describe --tags --abbrev=0 --match 'v*')"...HEAD
 | 사이드바 접기·펴기 버튼을 맨 아래 여러 줄로 확대 (`src/client/shell/fork_sidebar_toggle.rs`) | `[ui] sidebar_toggle_rows`, 기본 0. 필드는 `pub(crate)`라 원본 설정 문서 검사가 건너뛴다. 원본 `docs/`에 적지 않는다 | `src/config/model.rs` 2줄, `src/client/shell.rs`·`state.rs`·`tests/mod.rs` 각 1줄, `config.rs` 2줄, `sidebar.rs` 9줄, `endpoint_sidebar.rs` 4줄 | herdr-el6 |
 | 사이드바 에이전트 창을 설정한 표지에 따라 폴더로 묶기 (`src/client/shell/fork_agent_folders.rs`) | `[ui] agent_folders`, 기본 빈 목록. 폴더가 없거나 맞는 창이 없으면 원본과 똑같다. 열림 상태는 저장하지 않는다. 필드는 `pub(crate)`라 원본 설정 문서 검사가 건너뛴다. 원본 `docs/`에 적지 않는다 | `src/config/model.rs` 10줄, `src/client/shell.rs`·`tests/mod.rs` 각 1줄, `composition.rs`·`config.rs`·`render.rs` 각 2줄, `state.rs` 4줄, `mouse.rs` 7줄, `sidebar.rs` 19줄 | herdr-7kp |
 | 작업공간 메뉴에서 사이드바 폭을 4칸씩 줄이거나 늘림 | `[ui] sidebar_toggle_rows`가 양수이고 사이드바가 펼쳐져 있을 때 표시. 경계 드래그와 같은 폭 제한과 저장 방식을 사용한다 | `src/client/shell/context_menu.rs`·`state.rs`·`mouse.rs`, 포크 모듈 `fork_workspace_menu.rs` | herdr-bf9 |
+| 재시작·무중단 교체 뒤 같은 창에 무기한 표지 복원 | `[session] persist_pane_metadata_tokens`, 기본 false. 켜면 다른 도구의 무기한 표지도 키와 값이 세션 파일에 기록된다 | 원본 줄 수(+추가/−삭제) · `src/config/model.rs` +2, `src/metadata_tokens.rs` +8, `src/app/mod.rs` +19/−4, `session.rs` +5/−9, `api/panes.rs` +5, `src/persist.rs` +8/−1, `persist/io.rs` +19/−4, `restore.rs` +26/−9, `writer.rs` +11/−1, `src/server/handoff.rs` +3/−3, `headless/lifecycle.rs` +1/−7, `client_shell.rs` +1/−1 | herdr-46e |
 
 ## 원본 릴리스 따라가기
 
