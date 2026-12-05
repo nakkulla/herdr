@@ -17,7 +17,28 @@ pub(super) struct ForkWorkspaceClick {
     at: std::time::Instant,
 }
 
+pub(super) fn sidebar_width_items() -> [ClientContextMenuItem; 2] {
+    [
+        ClientContextMenuItem {
+            label: "Narrower sidebar",
+            action: ClientContextMenuAction::ResizeSidebar(-4),
+        },
+        ClientContextMenuItem {
+            label: "Wider sidebar",
+            action: ClientContextMenuAction::ResizeSidebar(4),
+        },
+    ]
+}
+
 impl ClientShellState {
+    pub(super) fn fork_step_sidebar_width(&mut self, delta: i16, outcome: &mut ClientShellInput) {
+        let before = self.sidebar_width;
+        self.set_sidebar_width(before.saturating_add_signed(delta), outcome);
+        if self.sidebar_width != before {
+            self.persist_chrome_preferences(outcome);
+        }
+    }
+
     /// Called when a workspace row press ends as a click (no drag), before upstream
     /// focuses that workspace.
     pub(super) fn fork_workspace_row_clicked(
@@ -96,6 +117,39 @@ mod tests {
             })) => Some(workspace_id.as_str()),
             _ => None,
         }
+    }
+
+    #[test]
+    fn touch_menu_can_resize_sidebar_and_save_the_width() {
+        let mut state = shell();
+        state.config.sidebar_toggle_rows = 2;
+        state.compose(81, 20).expect("composed frame");
+        let row = state.hits.workspaces[0].rect;
+        click(&mut state, row.x + 2, row.y);
+        click(&mut state, row.x + 2, row.y);
+        let Some(ClientShellOverlay::ContextMenu(menu)) = &state.overlay else {
+            panic!("workspace menu");
+        };
+        let index = menu
+            .items()
+            .iter()
+            .position(|item| item.action == ClientContextMenuAction::ResizeSidebar(-4))
+            .expect("narrower sidebar");
+        let before = state.sidebar_width;
+        let path = std::env::temp_dir().join(format!(
+            "herdr-touch-sidebar-preferences-{}.json",
+            std::process::id()
+        ));
+        state.config.preferences_path = Some(path.clone());
+        let mut outcome = ClientShellInput::default();
+        state.activate_context_menu_item(index, &mut outcome);
+        assert!(outcome.resize);
+        assert_eq!(state.sidebar_width, before - 4);
+        assert_eq!(
+            preferences::load(&path).and_then(|p| p.sidebar_width),
+            Some(before - 4)
+        );
+        std::fs::remove_file(path).expect("remove test preferences");
     }
 
     #[test]

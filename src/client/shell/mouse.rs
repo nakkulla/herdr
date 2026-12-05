@@ -6,12 +6,16 @@ const SELECTION_REPAINT_INTERVAL: std::time::Duration = std::time::Duration::fro
 
 impl ClientShellState {
     fn set_sidebar_width_from_column(&mut self, column: u16, outcome: &mut ClientShellInput) {
+        self.set_sidebar_width(column.saturating_add(1), outcome);
+    }
+
+    pub(super) fn set_sidebar_width(&mut self, width: u16, outcome: &mut ClientShellInput) {
         let (min, max) = crate::config::validated_sidebar_bounds(
             self.config.sidebar_min_width,
             self.config.sidebar_max_width,
         )
         .unwrap_or((18, 36));
-        let width = column.saturating_add(1).clamp(min, max);
+        let width = width.clamp(min, max);
         if self.sidebar_width != width {
             self.sidebar_width = width;
             self.sidebar_width_manual = true;

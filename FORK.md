@@ -73,6 +73,7 @@ git diff --stat "$(git describe --tags --abbrev=0 --match 'v*')"...HEAD
 | 작업공간 고정·이름순 정렬 (`src/app/fork_workspace_order.rs`) | `[session] pinned_workspaces`(기본 빈 목록), `workspace_order`(`"manual"` 기본 \| `"name"`). 둘 다 기본이면 원본과 똑같다. 필드는 `pub(crate)`라 원본 설정 문서 검사(`scripts/config_reference_check.py`)가 건너뛴다 — 원본 `docs/`에 적지 않는다 | `src/app/mod.rs` 9줄, `src/config/model.rs` 21줄, `src/server/headless.rs` 9줄 | herdr-bay |
 | 사이드바 접기·펴기 버튼을 맨 아래 여러 줄로 확대 (`src/client/shell/fork_sidebar_toggle.rs`) | `[ui] sidebar_toggle_rows`, 기본 0. 필드는 `pub(crate)`라 원본 설정 문서 검사가 건너뛴다. 원본 `docs/`에 적지 않는다 | `src/config/model.rs` 2줄, `src/client/shell.rs`·`state.rs`·`tests/mod.rs` 각 1줄, `config.rs` 2줄, `sidebar.rs` 9줄, `endpoint_sidebar.rs` 4줄 | herdr-el6 |
 | 사이드바 에이전트 창을 설정한 표지에 따라 폴더로 묶기 (`src/client/shell/fork_agent_folders.rs`) | `[ui] agent_folders`, 기본 빈 목록. 폴더가 없거나 맞는 창이 없으면 원본과 똑같다. 열림 상태는 저장하지 않는다. 필드는 `pub(crate)`라 원본 설정 문서 검사가 건너뛴다. 원본 `docs/`에 적지 않는다 | `src/config/model.rs` 10줄, `src/client/shell.rs`·`tests/mod.rs` 각 1줄, `composition.rs`·`config.rs`·`render.rs` 각 2줄, `state.rs` 4줄, `mouse.rs` 7줄, `sidebar.rs` 19줄 | herdr-7kp |
+| 작업공간 메뉴에서 사이드바 폭을 4칸씩 줄이거나 늘림 | `[ui] sidebar_toggle_rows`가 양수이고 사이드바가 펼쳐져 있을 때 표시. 경계 드래그와 같은 폭 제한과 저장 방식을 사용한다 | `src/client/shell/context_menu.rs`·`state.rs`·`mouse.rs`, 포크 모듈 `fork_workspace_menu.rs` | herdr-bf9 |
 
 ## 원본 릴리스 따라가기
 

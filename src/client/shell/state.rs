@@ -513,6 +513,7 @@ pub(super) struct ClientWorktreeRemoveOverlay {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClientContextMenuAction {
+    ResizeSidebar(i16),
     Rename,
     Close,
     NewWorktree,
@@ -533,6 +534,7 @@ pub(super) enum ClientContextMenuAction {
 #[derive(Debug)]
 pub(super) enum ClientContextMenuTarget {
     Workspace {
+        resize_sidebar: bool,
         workspace_id: String,
         is_git: bool,
         is_linked_worktree: bool,
