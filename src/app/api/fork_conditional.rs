@@ -346,18 +346,14 @@ impl WindowActions {
             return Err("state_changed");
         }
         if op.input() || op == Action::ClosePane {
-            if input.foreground != ticket.input.foreground
-                || input.foreground_generation != ticket.input.foreground_generation
-            {
+            if input != ticket.input || input.pending {
                 return Err("state_changed");
             }
             if input.foreground.is_none() {
                 return Err("unsupported");
             }
         }
-        if op.input()
-            && (input != ticket.input || input.pending || runtime.content_seq() != ticket.content)
-        {
+        if op.input() && runtime.content_seq() != ticket.content {
             return Err("state_changed");
         }
         let content = ticket.content;

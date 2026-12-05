@@ -149,6 +149,27 @@ async fn local_input_and_restored_screen_invalidate_tickets_without_writing() {
 }
 
 #[tokio::test]
+async fn close_pane_rejects_local_input_and_accepts_output_only_changes() {
+    let mut s = Session::new();
+    let read = s.read(Action::ClosePane);
+    crate::server::pane_input::test_apply_client_pane_input_events(
+        s.runtime(),
+        &[ClientPaneInputEvent::TextCommit("x".into())],
+    )
+    .unwrap();
+    assert_eq!(s.execute(&read, json!({}), None), Err("state_changed"));
+    assert!(s.app.parse_current_public_pane_id(&s.pane).is_some());
+
+    let read = s.read(Action::ClosePane);
+    s.runtime().test_process_pty_bytes(b"updated output");
+    assert_eq!(
+        s.execute(&read, json!({}), None).unwrap()["code"],
+        "applied"
+    );
+    assert!(s.app.parse_current_public_pane_id(&s.pane).is_none());
+}
+
+#[tokio::test]
 async fn delayed_enter_blocks_input_and_invalidates_observations_at_both_boundaries() {
     let mut s = Session::new();
     let before = s.runtime().fork_stamp().generation;
