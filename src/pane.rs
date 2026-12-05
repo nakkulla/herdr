@@ -3670,6 +3670,15 @@ impl PaneRuntime {
         self.terminal.encode_terminal_key(key)
     }
 
+    #[cfg(unix)]
+    pub(crate) fn fork_pty(&self) -> Option<(&PtyIoActorHandle, &Arc<AtomicU64>)> {
+        match &self.io {
+            PaneRuntimeIo::Actor(actor) => Some((actor, &self.content_seq)),
+            #[cfg(test)]
+            PaneRuntimeIo::TestChannel { .. } => None,
+        }
+    }
+
     pub fn try_send_bytes(&self, bytes: Bytes) -> Result<(), mpsc::error::TrySendError<Bytes>> {
         self.io.try_send_bytes(bytes)
     }

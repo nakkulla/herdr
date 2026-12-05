@@ -77,6 +77,8 @@ use crate::server::terminal_attach::paste_payload_for_runtime;
 mod bootstrap;
 mod client_views;
 mod endpoint_requests;
+#[path = "fork_conditional.rs"]
+mod fork_conditional;
 mod lifecycle;
 mod native_graphics;
 mod notifications;
@@ -135,6 +137,7 @@ enum LoopEvent {
     Timer,
     Internal(AppEvent),
     Api(Box<api::ApiRequestMessage>),
+    Fork(api::fork_conditional::Message),
     ServerEvent(ServerEvent),
     RenderRequested,
 }
@@ -411,6 +414,7 @@ impl HeadlessServer {
     /// - Renders virtually and streams frames to clients
     pub async fn run(&mut self) -> io::Result<()> {
         crate::logging::startup("server");
+        let mut windows = app::WindowActions::new(&self.client_shell_boot_id);
 
         let server_stop = self.server_stop.clone();
         let quit_notify = self.server_event_tx.clone();
@@ -634,6 +638,7 @@ impl HeadlessServer {
                 });
             let event = {
                 tokio::select! {
+                    msg = api::fork_conditional::receive(&mut self.api_server) => LoopEvent::Fork(msg),
                     maybe_api = self.app.api_rx.recv() => match maybe_api {
                         Some(msg) => LoopEvent::Api(Box::new(msg)),
                         None => LoopEvent::Timer,
@@ -680,6 +685,12 @@ impl HeadlessServer {
                         needs_render = true;
                         needs_full_render = true;
                         needs_graphics_render = false;
+                    }
+                }
+                LoopEvent::Fork(msg) => {
+                    if self.handle_window_action(&mut windows, msg) {
+                        needs_render = true;
+                        needs_full_render = true;
                     }
                 }
                 LoopEvent::Api(msg) => {

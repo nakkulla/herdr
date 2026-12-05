@@ -1,3 +1,5 @@
+mod fork_conditional;
+pub(crate) use fork_conditional::InputStamp;
 mod history_read;
 mod id;
 mod runtime;

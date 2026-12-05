@@ -275,6 +275,7 @@ pub struct SessionConfig {
     /// upstream config-reference check, which reads `pub` fields, skips this
     /// fork-only key; FORK.md documents it instead.
     pub(crate) keep_workspace_on_last_close: bool,
+    pub(crate) conditional_window_actions: bool,
     pub(crate) persist_pane_metadata_tokens: bool,
     /// Fork: workspace names pinned to the top, in this order. Default: empty.
     pub(crate) pinned_workspaces: Vec<String>,
@@ -303,6 +304,7 @@ impl Default for SessionConfig {
             resume_agents_on_restore: true,
             startup_per_agent_delay_ms: 100,
             keep_workspace_on_last_close: false,
+            conditional_window_actions: false,
             persist_pane_metadata_tokens: false,
             pinned_workspaces: Vec::new(),
             workspace_order: WorkspaceOrderConfig::Manual,

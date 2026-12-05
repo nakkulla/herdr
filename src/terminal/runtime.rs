@@ -474,6 +474,16 @@ impl TerminalRuntime {
         self.0.encode_terminal_key(key)
     }
 
+    #[cfg(unix)]
+    pub(crate) fn fork_pty(
+        &self,
+    ) -> Option<(
+        &crate::pty::actor::PtyIoActorHandle,
+        &Arc<std::sync::atomic::AtomicU64>,
+    )> {
+        self.0.fork_pty()
+    }
+
     pub fn try_send_bytes(&self, bytes: Bytes) -> Result<(), mpsc::error::TrySendError<Bytes>> {
         self.0.try_send_bytes(bytes)
     }
