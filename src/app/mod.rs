@@ -11,6 +11,7 @@ pub(crate) mod agent_view;
 mod agents;
 pub(crate) use agents::{AGENT_START_SETTLE_DELAY, MAX_AGENT_START_TIMEOUT};
 mod api;
+pub(crate) use api::fork_conditional::WindowActions;
 #[cfg(test)]
 pub(crate) use api::test_support::exiting_test_command;
 mod api_helpers;
@@ -149,6 +150,8 @@ pub struct App {
     pub(crate) pending_agent_resume_deadline: Option<Instant>,
     startup_per_agent_delay: Duration,
     pub(crate) persist_pane_metadata_tokens: bool,
+    #[cfg(unix)]
+    pub(crate) conditional_window_actions: bool,
     pub(crate) keep_workspace_on_last_close: bool,
     pinned_workspaces: Vec<String>,
     workspace_order_by_name: bool,
@@ -669,6 +672,8 @@ impl App {
                 config.session.startup_per_agent_delay_ms.into(),
             ),
             persist_pane_metadata_tokens: config.session.persist_pane_metadata_tokens,
+            #[cfg(unix)]
+            conditional_window_actions: config.session.conditional_window_actions,
             keep_workspace_on_last_close: config.session.keep_workspace_on_last_close,
             pinned_workspaces: config.session.pinned_workspaces.clone(),
             workspace_order_by_name: config.session.fork_workspace_order_by_name(),

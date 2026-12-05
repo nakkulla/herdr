@@ -11,6 +11,8 @@ use tokio::sync::mpsc::{self, error::TryRecvError as DataTryRecvError};
 use tracing::{debug, warn};
 
 use crate::pty::fd;
+#[path = "fork_conditional.rs"]
+mod fork_conditional;
 
 // Actor handle methods must call wake_actor() after queuing work. The idle
 // timeout is only a fallback for missed wakes; PTY and wake readiness drive
@@ -58,6 +60,7 @@ struct PtyResizeRequest {
 
 #[derive(Default)]
 struct SharedPtyControls {
+    fork_input: fork_conditional::InputClock,
     resize: Option<PtyResizeRequest>,
     nudge: Option<PtyResize>,
     terminal_responses: Vec<Bytes>,
@@ -72,6 +75,7 @@ pub(crate) struct PtyIoActorConfig {
 }
 
 enum PtyIoDataCommand {
+    Conditional(Box<fork_conditional::Write>),
     WriteUserInput(Bytes),
     SubmitUserInput {
         text: Bytes,
@@ -127,6 +131,7 @@ impl PtyIoActorHandle {
             .try_send(PtyIoDataCommand::WriteUserInput(bytes))
         {
             Ok(()) => {
+                self.fork_record_enqueue(false);
                 self.wake_actor();
                 Ok(())
             }
@@ -162,6 +167,10 @@ impl PtyIoActorHandle {
             ));
         }
         let (reply_tx, reply_rx) = std_mpsc::channel();
+        let mut controls = self
+            .controls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.data_tx
             .try_send(PtyIoDataCommand::SubmitUserInput {
                 text,
@@ -178,6 +187,7 @@ impl PtyIoActorHandle {
                 }
             })?;
         self.wake_actor();
+        controls.fork_input.record(true);
         Ok(reply_rx)
     }
 
@@ -643,6 +653,7 @@ impl PtyIoActorRunner {
 
     fn handle_data_command(&mut self, command: PtyIoDataCommand) -> bool {
         match command {
+            PtyIoDataCommand::Conditional(write) => write.apply(self),
             PtyIoDataCommand::WriteUserInput(bytes) => {
                 if self.state == ActorState::Running {
                     self.enqueue_write(bytes);
@@ -668,6 +679,7 @@ impl PtyIoActorRunner {
                         reply,
                     });
                 } else {
+                    self.fork_finish_submission();
                     let _ = reply.send(Err(std::io::Error::new(
                         std::io::ErrorKind::BrokenPipe,
                         "pty actor is not accepting input",
@@ -878,6 +890,7 @@ impl PtyIoActorRunner {
                     return;
                 };
                 debug_assert!(matches!(submission.phase, SubmissionPhase::WritingEnter));
+                self.fork_finish_submission();
                 let _ = submission.reply.send(Ok(()));
             }
         }
@@ -896,6 +909,7 @@ impl PtyIoActorRunner {
             let enter = enter.clone();
             if enter.is_empty() {
                 let submission = self.active_submission.take().unwrap();
+                self.fork_finish_submission();
                 let _ = submission.reply.send(Ok(()));
             } else {
                 self.active_submission.as_mut().unwrap().phase = SubmissionPhase::WritingEnter;
@@ -921,6 +935,7 @@ impl PtyIoActorRunner {
 
     fn fail_active_submission(&mut self, err: std::io::Error) {
         if let Some(submission) = self.active_submission.take() {
+            self.fork_finish_submission();
             let _ = submission.reply.send(Err(err));
         }
     }

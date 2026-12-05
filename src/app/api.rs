@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 mod agent_view;
 mod agents;
 mod env;
+pub(crate) mod fork_conditional;
 mod fork_keep_workspace;
 mod integrations;
 mod layouts;

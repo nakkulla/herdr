@@ -1,5 +1,6 @@
 pub mod client;
 mod event_hub;
+pub(crate) mod fork_conditional;
 pub mod schema;
 mod server;
 mod status;

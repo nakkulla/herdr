@@ -4,6 +4,10 @@
 //! modules don't scatter `#[cfg]` branches through product logic.
 
 #[cfg(unix)]
+mod fork_lease;
+#[cfg(unix)]
+pub(crate) use fork_lease::fork_lease_id;
+#[cfg(unix)]
 pub(crate) mod ssh_agent;
 
 pub(crate) struct HostShutdownMonitor {

@@ -10,6 +10,7 @@ use tracing::{debug, error, info, warn};
 #[cfg(all(test, unix))]
 use std::fs;
 
+use crate::api::fork_conditional;
 use crate::api::schema::{
     ErrorBody, ErrorResponse, Method, Request, ResponseResult, ServerCapabilities, SuccessResponse,
 };
@@ -35,6 +36,7 @@ const MAX_INITIAL_REQUEST_BYTES: usize = 1024 * 1024;
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(50);
 
 pub struct ServerHandle {
+    pub(crate) fork_rx: Option<fork_conditional::Receiver>,
     _thread: std::thread::JoinHandle<()>,
     path: PathBuf,
     identity: SocketFileIdentity,
@@ -63,8 +65,14 @@ pub(crate) fn start_server_with_stop_control(
     api_tx: ApiRequestSender,
     event_hub: EventHub,
     server_stop: ServerStop,
+    fork_enabled: bool,
 ) -> std::io::Result<ServerHandle> {
-    start_server_inner(api_tx, event_hub, default_capabilities(), Some(server_stop))
+    start_server_inner(
+        api_tx,
+        event_hub,
+        default_capabilities(),
+        Some((server_stop, fork_enabled)),
+    )
 }
 
 fn default_capabilities() -> Option<ServerCapabilities> {
@@ -82,8 +90,13 @@ fn start_server_inner(
     api_tx: ApiRequestSender,
     event_hub: EventHub,
     mut capabilities: Option<ServerCapabilities>,
-    server_stop: Option<ServerStop>,
+    control: Option<(ServerStop, bool)>,
 ) -> std::io::Result<ServerHandle> {
+    let (server_stop, enabled) = control.unzip();
+    let (fork_tx, fork_rx) = enabled
+        .unwrap_or(false)
+        .then(tokio::sync::mpsc::unbounded_channel)
+        .unzip();
     let path = socket_path();
     prepare_socket_path(&path)?;
 
@@ -125,6 +138,7 @@ fn start_server_inner(
             &listener_running,
             ACCEPT_ERROR_BACKOFF,
             |stream| {
+                let fork_tx = fork_tx.clone();
                 let api_tx = api_tx.clone();
                 let event_hub = event_hub.clone();
                 let capabilities = capabilities.clone();
@@ -139,7 +153,7 @@ fn start_server_inner(
                         &event_hub,
                         &connection_running,
                         capabilities,
-                        server_stop.as_ref(),
+                        server_stop.as_ref().map(|stop| (stop, fork_tx.as_ref())),
                         #[cfg(unix)]
                         ssh_agents.as_ref(),
                     ) {
@@ -160,6 +174,7 @@ fn start_server_inner(
     };
 
     Ok(ServerHandle {
+        fork_rx,
         _thread: thread,
         path,
         identity,
@@ -325,13 +340,13 @@ fn handle_connection(
     )
 }
 
-fn handle_connection_with_stop(
+pub(super) fn handle_connection_with_stop(
     mut stream: LocalStream,
     api_tx: &ApiRequestSender,
     event_hub: &EventHub,
     running: &Arc<AtomicBool>,
     capabilities: Option<ServerCapabilities>,
-    server_stop: Option<&ServerStop>,
+    control: Option<(&ServerStop, Option<&fork_conditional::Sender>)>,
     #[cfg(unix)] ssh_agents: Option<&crate::platform::ssh_agent::SshAgentRegistry>,
 ) -> std::io::Result<()> {
     if let Err(err) = stream.set_send_timeout(Some(STREAM_WRITE_TIMEOUT)) {
@@ -347,6 +362,12 @@ fn handle_connection_with_stop(
         return Ok(());
     }
 
+    let (server_stop, fork_tx) = control.unzip();
+    if let Some(tx) = fork_tx.flatten() {
+        if fork_conditional::handle(line, &mut stream, tx, running)? {
+            return Ok(());
+        }
+    }
     let request = match serde_json::from_str::<Request>(line) {
         Ok(request) => request,
         Err(request_error) => {

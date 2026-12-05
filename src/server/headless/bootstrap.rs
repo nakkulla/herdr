@@ -41,6 +41,7 @@ pub fn run_server() -> io::Result<()> {
         api_tx.clone(),
         event_hub.clone(),
         server_stop.clone(),
+        loaded_config.config.session.conditional_window_actions,
     ) {
         Ok(server) => server,
         Err(err) if err.kind() == io::ErrorKind::AddrInUse => {
@@ -178,6 +179,7 @@ fn run_handoff_import_server(socket_path: &Path, token: &str) -> io::Result<()> 
             api_tx.clone(),
             event_hub.clone(),
             server_stop.clone(),
+            loaded_config.config.session.conditional_window_actions,
         )?;
         let mut server = HeadlessServer::new(
             app,
