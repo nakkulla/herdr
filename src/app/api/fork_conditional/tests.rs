@@ -49,6 +49,46 @@ impl Session {
         s
     }
 
+    fn with_direct_cat() -> Self {
+        let (_, rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(
+            &Config::default(),
+            crate::app::AppPolicy::TEST,
+            None,
+            rx,
+            Default::default(),
+        );
+        app.state.workspaces.push(Workspace::test_new("direct"));
+        app.state.active = Some(0);
+        app.state.ensure_test_terminals();
+        let response = app.handle_layout_apply(
+            "req".into(),
+            serde_json::from_value(json!({
+                "root": {"type":"pane", "command":["/bin/cat", "-n"]}
+            }))
+            .unwrap(),
+        );
+        let response: Value = serde_json::from_str(&response).unwrap();
+        let pane = response["result"]["layout"]["focused_pane_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("layout.apply failed: {response}"))
+            .to_owned();
+        let (wi, internal_pane) = app.parse_current_public_pane_id(&pane).unwrap();
+        let terminal = app.state.terminal_id_for_pane(wi, internal_pane).unwrap();
+        let s = Self {
+            app,
+            windows: WindowActions::new("run-a"),
+            pane,
+            terminal,
+        };
+        s.wait(|r| {
+            r.fork_stamp()
+                .foreground
+                .is_some_and(|fg| Some(fg.0) == r.child_pid())
+        });
+        s
+    }
+
     fn prepare_shell(runtime: &TerminalRuntime) {
         runtime
             .try_send_bytes(Bytes::from_static(
@@ -326,6 +366,119 @@ async fn foreground_change_protects_pane_and_answer_keys_are_one_write() {
     s.wait(|r| r.visible_text().contains('x'));
     assert_eq!(s.execute(&read, keys, None), Err("state_changed"));
     assert_eq!(s.runtime().fork_stamp().generation, start + 1);
+}
+
+#[tokio::test]
+async fn answer_keys_with_lease_reach_a_directly_launched_first_process_once() {
+    let mut s = Session::with_direct_cat();
+    let read = s.read(Action::AnswerKeys);
+    let start = s.runtime().fork_stamp().generation;
+    assert_eq!(
+        s.execute(&read, json!({"keys":["x","enter"]}), None),
+        Err("lease_expired")
+    );
+    assert_eq!(s.runtime().fork_stamp().generation, start);
+
+    let (_peer, lease) = s.acquire(Duration::from_secs(30));
+    let args = json!({"keys":["x","enter"],"lease_id":lease});
+    assert_eq!(
+        s.execute(&read, args.clone(), None),
+        Ok(json!({"code":"applied"}))
+    );
+    assert_eq!(s.execute(&read, args, None), Err("state_changed"));
+    assert_eq!(s.runtime().fork_stamp().generation, start + 1);
+    s.wait(|r| {
+        r.visible_text()
+            .lines()
+            .any(|line| line.split_whitespace().eq(["1", "x"]))
+    });
+
+    let read = s.read(Action::AnswerKeys);
+    assert_eq!(
+        s.execute(&read, json!({"keys":["y","enter"],"lease_id":lease}), None),
+        Ok(json!({"code":"applied"}))
+    );
+    assert_eq!(s.runtime().fork_stamp().generation, start + 2);
+    s.wait(|r| {
+        r.visible_text()
+            .lines()
+            .any(|line| line.split_whitespace().eq(["2", "y"]))
+    });
+}
+
+#[tokio::test]
+async fn answer_keys_lease_mismatch_and_conflict_write_nothing() {
+    let mut s = Session::with_direct_cat();
+    let ttl = Duration::from_secs(2);
+    let (_peer, lease) = s.acquire(ttl);
+    let start = s.runtime().fork_stamp().generation;
+    let read = s.read(Action::AnswerKeys);
+    assert_eq!(
+        s.execute(&read, json!({"keys":["x"],"lease_id":"wrong-id"}), None),
+        Err("lease_expired")
+    );
+    assert_eq!(
+        s.execute(&read, json!({"keys":["x"]}), None),
+        Err("lease_conflict")
+    );
+    std::thread::sleep(ttl);
+    assert_eq!(
+        s.execute(&read, json!({"keys":["x"],"lease_id":lease}), None),
+        Err("lease_expired")
+    );
+    assert_eq!(s.runtime().fork_stamp().generation, start);
+}
+
+#[tokio::test]
+async fn shell_input_without_lease_is_still_rejected() {
+    let mut s = Session::new();
+    let start = s.runtime().fork_stamp().generation;
+    let read = s.read(Action::SendText);
+    assert_eq!(
+        s.execute(&read, json!({"text":"x"}), None),
+        Err("lease_expired")
+    );
+    let read = s.read(Action::AnswerKeys);
+    assert_eq!(
+        s.execute(&read, json!({"keys":["x"]}), None),
+        Err("lease_expired")
+    );
+    assert_eq!(s.runtime().fork_stamp().generation, start);
+}
+
+#[tokio::test]
+async fn capabilities_advertise_answer_keys_lease() {
+    let (_, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut app = App::new(
+        &Config::default(),
+        crate::app::AppPolicy::TEST,
+        None,
+        rx,
+        Default::default(),
+    );
+    let mut windows = WindowActions::new("run-a");
+    let response = windows
+        .call(&mut app, "capabilities", json!({}), None)
+        .unwrap();
+    assert_eq!(response["code"], "applied");
+    assert_eq!(response["run_id"], "run-a");
+    assert_eq!(
+        response["operations"],
+        json!([
+            "read",
+            "inspect",
+            "focus",
+            "send_text",
+            "submit",
+            "answer_keys",
+            "close_pane",
+            "close_tab",
+            "close_workspace",
+            "lease",
+            "lease_release"
+        ])
+    );
+    assert_eq!(response["features"], json!(["answer_keys_lease"]));
 }
 
 #[tokio::test]
