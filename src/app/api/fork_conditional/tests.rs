@@ -45,29 +45,52 @@ impl Session {
             pane,
             terminal,
         };
-        s.runtime()
+        Self::prepare_shell(s.runtime());
+        s
+    }
+
+    fn prepare_shell(runtime: &TerminalRuntime) {
+        runtime
             .try_send_bytes(Bytes::from_static(
                 b"if test -n \"$BASH_VERSION\"; then set +o emacs; set +o vi; fi; stty -echo; PS1='fork-ready> '; printf '\\033[2J\\033[H'\r",
             ))
             .unwrap();
-        s.wait(|r| {
+        Self::wait_for_runtime(runtime, |r| {
             r.visible_text().trim() == "fork-ready>"
                 && r.fork_stamp().foreground.map(|f| f.0) == r.child_pid()
         });
-        s
     }
 
     fn runtime(&self) -> &TerminalRuntime {
-        self.app.terminal_runtimes.get(&self.terminal).unwrap()
+        self.runtime_for(&self.terminal)
+    }
+
+    fn runtime_for(&self, terminal: &TerminalId) -> &TerminalRuntime {
+        self.app.terminal_runtimes.get(terminal).unwrap()
+    }
+
+    fn add_split(&mut self) -> TerminalId {
+        let pane = self.app.state.workspaces[0].test_split(ratatui::layout::Direction::Horizontal);
+        self.app.state.ensure_test_terminals();
+        let terminal = self.app.state.terminal_id_for_pane(0, pane).unwrap();
+        self.app.terminal_runtimes.insert(
+            terminal.clone(),
+            TerminalRuntime::test_with_screen_bytes(80, 24, b""),
+        );
+        terminal
     }
 
     fn wait(&self, f: impl Fn(&TerminalRuntime) -> bool) {
+        Self::wait_for_runtime(self.runtime(), f);
+    }
+
+    fn wait_for_runtime(runtime: &TerminalRuntime, f: impl Fn(&TerminalRuntime) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !f(self.runtime()) {
+        while !f(runtime) {
             assert!(
                 Instant::now() < deadline,
                 "PTY did not reach expected state: {:?}",
-                self.runtime().visible_text()
+                runtime.visible_text()
             );
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -149,7 +172,7 @@ async fn local_input_and_restored_screen_invalidate_tickets_without_writing() {
 }
 
 #[tokio::test]
-async fn close_pane_rejects_local_input_and_accepts_output_only_changes() {
+async fn close_pane_rejects_local_input_and_output_only_changes() {
     let mut s = Session::new();
     let read = s.read(Action::ClosePane);
     crate::server::pane_input::test_apply_client_pane_input_events(
@@ -162,11 +185,50 @@ async fn close_pane_rejects_local_input_and_accepts_output_only_changes() {
 
     let read = s.read(Action::ClosePane);
     s.runtime().test_process_pty_bytes(b"updated output");
-    assert_eq!(
-        s.execute(&read, json!({}), None).unwrap()["code"],
-        "applied"
+    assert_eq!(s.execute(&read, json!({}), None), Err("state_changed"));
+    assert!(s.app.parse_current_public_pane_id(&s.pane).is_some());
+}
+
+#[tokio::test]
+async fn close_tab_rejects_output_changes_in_another_pane() {
+    let mut s = Session::new();
+    let other = s.add_split();
+    let read = s.read(Action::CloseTab);
+    s.runtime_for(&other)
+        .test_process_pty_bytes(b"updated output");
+    assert_eq!(s.execute(&read, json!({}), None), Err("state_changed"));
+    assert_eq!(s.app.state.workspaces[0].tabs[0].panes.len(), 2);
+}
+
+#[tokio::test]
+async fn close_workspace_rejects_local_input_in_another_tab() {
+    let mut s = Session::new();
+    let workspace = s.app.public_workspace_id(0);
+    let response = s.app.handle_tab_create(
+        String::new(),
+        serde_json::from_value(json!({
+            "workspace_id": workspace,
+            "env": {"ENV":"/dev/null", "PS1":"starting> "}
+        }))
+        .unwrap(),
     );
-    assert!(s.app.parse_current_public_pane_id(&s.pane).is_none());
+    let response: Value = serde_json::from_str(&response).unwrap();
+    assert!(response.get("result").is_some(), "{response}");
+    let other = s.app.state.workspaces[0].tabs[1].root_pane;
+    let terminal = s.app.state.terminal_id_for_pane(0, other).unwrap();
+    Session::prepare_shell(s.runtime_for(&terminal));
+
+    let read = s.read(Action::CloseWorkspace);
+    let runtime = s.runtime_for(&terminal);
+    let content = runtime.content_seq();
+    crate::server::pane_input::test_apply_client_pane_input_events(
+        runtime,
+        &[ClientPaneInputEvent::TextCommit("x".into())],
+    )
+    .unwrap();
+    assert_eq!(runtime.content_seq(), content);
+    assert_eq!(s.execute(&read, json!({}), None), Err("state_changed"));
+    assert_eq!(s.app.state.workspaces[0].tabs.len(), 2);
 }
 
 #[tokio::test]
@@ -284,8 +346,7 @@ async fn focus_and_inspect_send_no_bytes_and_only_the_approved_group_closes() {
     }
     assert_eq!(s.runtime().fork_stamp().generation, start);
     let read = s.read(Action::CloseTab);
-    s.app.state.workspaces[0].test_split(ratatui::layout::Direction::Horizontal);
-    s.app.state.ensure_test_terminals();
+    s.add_split();
     assert_eq!(s.execute(&read, json!({}), None), Err("state_changed"));
     let read = s.read(Action::CloseTab);
     assert_eq!(read["panes"].as_array().unwrap().len(), 2);
@@ -343,7 +404,7 @@ async fn lost_receipt_and_same_name_recreation_do_not_repeat_a_close() {
     assert_eq!(s.app.public_workspace_id(0), neighbor_id);
     s.pane = replacement_id;
     s.terminal = s.app.state.terminal_id_for_pane(replacement, root).unwrap();
-    s.wait(|r| r.fork_stamp().foreground.is_some());
+    Session::prepare_shell(s.runtime());
     let read = s.read(Action::ClosePane);
     assert_eq!(
         s.execute(&read, json!({}), None).unwrap()["code"],

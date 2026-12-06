@@ -29,6 +29,13 @@ enum Action {
 }
 
 impl Action {
+    fn closes(self) -> bool {
+        matches!(
+            self,
+            Self::ClosePane | Self::CloseTab | Self::CloseWorkspace
+        )
+    }
+
     fn input(self) -> bool {
         matches!(
             self,
@@ -103,6 +110,12 @@ struct Scope {
     members: Vec<Member>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MemberStamp {
+    input: InputStamp,
+    content: u64,
+}
+
 impl Scope {
     fn resolve(app: &App, id: &str, op: Action) -> Outcome<Self> {
         let (wi, pane) = app.parse_current_public_pane_id(id).ok_or("target_gone")?;
@@ -142,6 +155,32 @@ impl Scope {
             .get(&self.target.terminal_id)
             .ok_or("target_gone")
     }
+
+    fn other_member_stamps<'a>(
+        &'a self,
+        app: &'a App,
+    ) -> impl Iterator<Item = Outcome<MemberStamp>> + 'a {
+        self.members
+            .iter()
+            .filter(|member| member.internal_pane_id != self.target.internal_pane_id)
+            .map(|member| {
+                let runtime = app
+                    .terminal_runtimes
+                    .get(&member.terminal_id)
+                    .ok_or("state_changed")?;
+                let content = runtime.content_seq();
+                let input = runtime.fork_stamp();
+                if !content.is_multiple_of(2) || runtime.content_seq() != content {
+                    return Err("state_changed");
+                }
+                Ok(MemberStamp { input, content })
+            })
+    }
+
+    fn matches_member_stamps(&self, app: &App, stamps: &[MemberStamp]) -> bool {
+        self.other_member_stamps(app)
+            .eq(stamps.iter().copied().map(Ok))
+    }
 }
 
 #[derive(Clone)]
@@ -150,6 +189,7 @@ struct Ticket {
     scope: Scope,
     input: InputStamp,
     content: u64,
+    other_member_stamps: Vec<MemberStamp>,
 }
 
 struct Lease {
@@ -269,12 +309,19 @@ impl WindowActions {
         }
         let scope = Scope::resolve(app, &read.pane_id, read.action)?;
         let runtime = scope.runtime(app)?;
+        // Bind the other panes to the same observation as the target screen.
+        let other_member_stamps = scope
+            .other_member_stamps(app)
+            .collect::<Outcome<Vec<_>>>()?;
         let before = runtime.fork_stamp();
         let (_, screen, content) = runtime
             .screen_text_snapshot_with_seq()
             .ok_or("state_changed")?;
         let input = runtime.fork_stamp();
-        if before != input || runtime.content_seq() != content {
+        if before != input
+            || runtime.content_seq() != content
+            || !scope.matches_member_stamps(app, &other_member_stamps)
+        {
             return Err("state_changed");
         }
         self.prune_target(&scope.target, input);
@@ -294,6 +341,7 @@ impl WindowActions {
                 scope,
                 input,
                 content,
+                other_member_stamps,
             },
         ));
         Ok(result)
@@ -345,15 +393,21 @@ impl WindowActions {
         if ticket.action != op || ticket.scope != scope {
             return Err("state_changed");
         }
+        if (op.input() || op.closes()) && input != ticket.input {
+            return Err("state_changed");
+        }
         if op.input() || op == Action::ClosePane {
-            if input != ticket.input || input.pending {
+            if input.pending {
                 return Err("state_changed");
             }
             if input.foreground.is_none() {
                 return Err("unsupported");
             }
         }
-        if op.input() && runtime.content_seq() != ticket.content {
+        if op.closes() && !scope.matches_member_stamps(app, &ticket.other_member_stamps) {
+            return Err("state_changed");
+        }
+        if (op.input() || op.closes()) && runtime.content_seq() != ticket.content {
             return Err("state_changed");
         }
         let content = ticket.content;
