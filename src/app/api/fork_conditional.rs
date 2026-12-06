@@ -82,7 +82,8 @@ impl Execute {
     fn valid(&self, op: Action) -> bool {
         self.text.is_some() == (op == Action::SendText)
             && self.keys.is_some() == (op == Action::AnswerKeys)
-            && (self.lease_id.is_none() || matches!(op, Action::SendText | Action::Submit))
+            && (self.lease_id.is_none()
+                || matches!(op, Action::SendText | Action::Submit | Action::AnswerKeys))
             && (self.ttl_ms.is_none() || op == Action::Lease)
     }
 }
@@ -270,10 +271,13 @@ impl WindowActions {
             "capabilities" => {
                 let mut ops = vec![json!("read")];
                 ops.extend(ACTIONS.iter().filter(|a| a.supported()).map(|a| json!(a)));
+                let mut capabilities = json!({"code":"applied","run_id":self.run_id});
                 if Action::Lease.supported() {
                     ops.push(json!("lease_release"));
+                    capabilities["features"] = json!(["answer_keys_lease"]);
                 }
-                Ok(json!({"code":"applied","run_id":self.run_id,"operations":ops}))
+                capabilities["operations"] = json!(ops);
+                Ok(capabilities)
             }
             "read" => self.read(app, serde_json::from_value(params).map_err(|_| "invalid")?),
             "lease_release" => {
