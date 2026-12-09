@@ -104,6 +104,55 @@ fn no_matching_folder_preserves_original_screen_and_hits() {
 }
 
 #[test]
+fn always_show_keeps_empty_folders_clickable_in_both_sidebar_modes() {
+    let folders = config(
+        r#"
+[[ui.agent_folders]]
+label = "optional"
+tokens = ["optional"]
+
+[[ui.agent_folders]]
+label = "pinned"
+tokens = ["pinned"]
+always_show = true
+"#,
+        2,
+    );
+    for count in [0, 2] {
+        for collapsed in [false, true] {
+            let mut state = state(&folders, count);
+            state.sidebar_collapsed = collapsed;
+            let buffer = draw(&mut state, 28);
+            let [(head, label)] = state.hits.agent_folders.as_slice() else {
+                panic!("expected only the pinned folder");
+            };
+            assert_eq!(label, "pinned");
+            assert!(state
+                .hits
+                .agents
+                .iter()
+                .all(|(rect, _)| rect.y >= head.bottom()));
+            let (x, y) = (head.x + head.width / 2, head.y);
+            if collapsed {
+                assert_eq!(row(&buffer, y, head.width).trim(), "·");
+                assert_eq!(buffer[(x, y)].fg, state.config.palette.overlay0);
+            } else {
+                assert_eq!(row(&buffer, y, head.width).trim(), "▸ pinned");
+            }
+            assert!(click(&mut state, x, y).repaint);
+            assert!(!state.sidebar_collapsed);
+            state.set_pane_surface(surface());
+            let opened = draw(&mut state, 28);
+            let opened_head = state.hits.agent_folders[0].0;
+            assert_eq!(
+                row(&opened, opened_head.y, opened_head.width).trim(),
+                "▾ pinned"
+            );
+        }
+    }
+}
+
+#[test]
 fn closed_header_uses_first_matching_valid_folder_and_highlights_focused_member() {
     let folders = format!(
         "[[ui.agent_folders]]\nlabel = \"\"\ntokens = [\"worker\"]\n\
@@ -374,6 +423,46 @@ fn settings_reload_adds_retains_and_removes_folders() {
             assert_eq!(buffer, baseline);
         }
     }
+}
+
+#[test]
+fn folder_clicks_restore_open_and_closed_state_from_preferences() {
+    let folders = config(FOLDER, 2);
+    let projection = state(&folders, 4).snapshot.unwrap();
+    let directory = std::env::temp_dir().join(format!(
+        "herdr-agent-folder-preferences-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir(&directory).unwrap();
+    for collapsed in [false, true] {
+        let path = directory.join(format!("{collapsed}.json"));
+        let restart = || {
+            let config =
+                ClientShellConfig::from_config(&folders).with_preferences_path(path.clone());
+            let mut state = ClientShellState::new(config);
+            state.set_snapshot(projection.clone());
+            state.set_pane_surface(surface());
+            state
+        };
+        let mut state = restart();
+        state.sidebar_collapsed = collapsed;
+        draw(&mut state, 28);
+        let head = state.hits.agent_folders[0].0;
+        assert!(click(&mut state, head.x, head.y).repaint);
+
+        let mut reopened = restart();
+        let buffer = draw(&mut reopened, 28);
+        let head = reopened.hits.agent_folders[0].0;
+        assert_eq!(row(&buffer, head.y, head.width).trim(), "▾ worker");
+        assert!(click(&mut reopened, head.x, head.y).repaint);
+
+        let mut closed = restart();
+        let buffer = draw(&mut closed, 28);
+        let head = closed.hits.agent_folders[0].0;
+        assert_eq!(row(&buffer, head.y, head.width).trim(), "▸ worker");
+        std::fs::remove_file(path).unwrap();
+    }
+    std::fs::remove_dir(directory).unwrap();
 }
 
 #[test]

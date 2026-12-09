@@ -13,6 +13,7 @@ pub(super) struct AgentFolder {
     label: String,
     tokens: Vec<String>,
     exclude_tokens: Vec<String>,
+    always_show: bool,
 }
 
 impl AgentFolder {
@@ -26,6 +27,7 @@ impl AgentFolder {
                 label: folder.label.clone(),
                 tokens: folder.tokens.clone(),
                 exclude_tokens: folder.exclude_tokens.clone(),
+                always_show: folder.always_show,
             })
             .collect()
     }
@@ -59,7 +61,9 @@ impl<'a> GroupedAgents<'a> {
                 outside.push(agent);
             }
         }
-        if outside.len() == snapshot.agents.len() {
+        if outside.len() == snapshot.agents.len()
+            && !config.agent_folders.iter().any(|folder| folder.always_show)
+        {
             return None;
         }
         if config.agent_panel_sort == AgentPanelSortConfig::Priority {
@@ -155,7 +159,8 @@ pub(super) fn render_compact<'a>(
     };
     let mut folder_members = HashSet::new();
     for (folder, members) in config.agent_folders.iter().zip(&agents.members) {
-        if members.is_empty() {
+        let empty = members.is_empty();
+        if empty && !folder.always_show {
             continue;
         }
         folder_members.extend(members.iter().map(|agent| agent.pane_id.as_str()));
@@ -166,7 +171,18 @@ pub(super) fn render_compact<'a>(
         if members.iter().any(|agent| agent.focused) {
             buffer.set_style(head, Style::default().bg(config.palette.active_row_bg));
         }
-        render_symbols(buffer, head, members, config);
+        if empty {
+            put_text(
+                buffer,
+                head.x + head.width / 2,
+                head.y,
+                1,
+                "·",
+                Style::default().fg(config.palette.overlay0),
+            );
+        } else {
+            render_symbols(buffer, head, members, config);
+        }
         hits.agent_folders.push((head, folder.label.clone()));
     }
     (body, folder_members)
@@ -195,7 +211,7 @@ pub(super) fn render_expanded(
     );
     let mut rows = Vec::new();
     for (folder, members) in config.agent_folders.iter().zip(&agents.members) {
-        if members.is_empty() {
+        if members.is_empty() && !folder.always_show {
             continue;
         }
         let open = state.open_agent_folders.contains(&folder.label);
@@ -330,6 +346,7 @@ impl ClientShellState {
             self.open_agent_folders.insert(label.clone());
             self.agent_scroll = 0;
         }
+        self.persist_chrome_preferences(outcome);
         FolderClick::Toggled
     }
 }

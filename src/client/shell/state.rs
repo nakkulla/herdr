@@ -1063,7 +1063,7 @@ impl ClientShellState {
             fork_last_workspace_click: None,
             tab_press: None,
             collapsed_groups: preferences.collapsed_groups.into_iter().collect(),
-            open_agent_folders: HashSet::new(),
+            open_agent_folders: preferences.open_agent_folders.into_iter().collect(),
             remote_collapsed_groups,
             workspace_scroll: 0,
             agent_scroll: 0,

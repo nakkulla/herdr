@@ -971,6 +971,8 @@ pub(crate) struct AgentFolderConfig {
     pub(crate) tokens: Vec<String>,
     #[serde(default)]
     pub(crate) exclude_tokens: Vec<String>,
+    #[serde(default)]
+    pub(crate) always_show: bool,
 }
 
 #[derive(Debug, Deserialize)]

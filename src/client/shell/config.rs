@@ -32,6 +32,8 @@ impl ClientShellState {
         };
         let mut collapsed_groups = self.collapsed_groups.iter().cloned().collect::<Vec<_>>();
         collapsed_groups.sort();
+        let mut open_agent_folders = self.open_agent_folders.iter().cloned().collect::<Vec<_>>();
+        open_agent_folders.sort();
         let mut remote_collapsed_groups = self
             .remote_collapsed_groups
             .iter()
@@ -61,6 +63,7 @@ impl ClientShellState {
                 .then_some(self.config.agent_panel_sort),
             collapsed_groups,
             remote_collapsed_groups,
+            open_agent_folders,
         };
         if let Err(error) = preferences::store(path, preferences) {
             self.set_endpoint_error(error);
