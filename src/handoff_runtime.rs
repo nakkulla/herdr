@@ -29,6 +29,8 @@ pub(crate) struct HandoffRuntimeState {
     pub initial_history_ansi: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_state: Option<crate::terminal::state::HandoffAgentState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub respawn_shell_on_exit: Option<bool>,
 }
 
 #[cfg(unix)]

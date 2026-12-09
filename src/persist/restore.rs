@@ -540,7 +540,6 @@ fn restore_tab(
         let saved_managed_agent = saved_pane
             .and_then(|pane| pane.managed_agent_kind.as_deref())
             .and_then(crate::detect::parse_canonical_agent_label);
-        let saved_launch_argv = saved_pane.and_then(|p| p.launch_argv.clone());
         let saved_agent_session = saved_pane.and_then(|p| p.agent_session.as_ref());
         let saved_agent_resume = saved_pane.and_then(saved_reported_resume);
         let saved_history =
@@ -587,6 +586,12 @@ fn restore_tab(
         let handoff_agent_state = imported_runtime
             .as_ref()
             .and_then(|imported| imported.state.agent_state.clone());
+        #[cfg(unix)]
+        let handoff_respawn_shell_on_exit = imported_runtime
+            .as_ref()
+            .and_then(|imported| imported.state.respawn_shell_on_exit);
+        #[cfg(not(unix))]
+        let handoff_respawn_shell_on_exit = None;
         let pending_native_agent_restore = if was_imported {
             None
         } else {
@@ -699,8 +704,13 @@ fn restore_tab(
                 let terminal_id = TerminalId::alloc();
                 let mut terminal = TerminalState::new(terminal_id.clone(), cwd.clone());
                 if was_imported {
-                    if let Some(argv) = saved_launch_argv {
-                        terminal = terminal.with_launch_argv(argv).with_respawn_shell_on_exit();
+                    let saved_launch_argv = saved_pane.and_then(|pane| pane.launch_argv.clone());
+                    // Older handoffs inferred the exit policy from the launch command.
+                    let respawn_shell =
+                        handoff_respawn_shell_on_exit.unwrap_or(saved_launch_argv.is_some());
+                    terminal.launch_argv = saved_launch_argv;
+                    if respawn_shell {
+                        terminal = terminal.with_respawn_shell_on_exit();
                     }
                 }
                 if let Some(label) = saved_label {
@@ -1957,6 +1967,75 @@ mod tests {
             handoff_runtimes.is_empty(),
             "handoff restore should not replace pending native agent resume with a shell runtime"
         );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn live_handoff_preserves_pane_exit_policy() {
+        for (wire_policy, has_launch_command, expected_respawn) in [
+            (Some(false), true, false),
+            (Some(true), true, true),
+            (Some(true), false, true),
+            (None, true, true),
+            (None, false, false),
+        ] {
+            let (mut snapshot, _) = snapshot_with_saved_pane_history();
+            let launch_argv = has_launch_command.then(|| vec!["test-command".to_string()]);
+            snapshot.workspaces[0].tabs[0]
+                .panes
+                .get_mut(&0)
+                .unwrap()
+                .launch_argv = launch_argv.clone();
+            let (events, _events_rx) = mpsc::channel(32);
+            let (_, terminals, runtimes) = restore(
+                &snapshot,
+                None,
+                24,
+                80,
+                4096,
+                test_restore_shell(),
+                crate::config::ShellModeConfig::NonLogin,
+                false,
+                events.clone(),
+                Arc::new(Notify::new()),
+                Arc::new(RenderSignal::new()),
+            );
+            let terminal = terminals.values().next().unwrap();
+            assert!(!terminal.respawn_shell_on_exit);
+            assert!(terminal.launch_argv.is_none());
+
+            let runtime = runtimes.values().next().unwrap();
+            runtime
+                .pause_handoff_reader(std::time::Duration::from_secs(2))
+                .unwrap();
+            let mut state = runtime.handoff_runtime_state(0);
+            state.respawn_shell_on_exit = wire_policy;
+            let state = serde_json::to_value(state).unwrap();
+            let mut imports = HashMap::from([(
+                0,
+                crate::handoff_runtime::ImportedHandoffRuntime {
+                    master_fd: runtime.duplicate_handoff_fd().unwrap(),
+                    state: serde_json::from_value(state).unwrap(),
+                },
+            )]);
+            let (_, restored_terminals, _restored_runtimes) = restore_handoff(
+                &snapshot,
+                4096,
+                test_restore_shell(),
+                crate::config::ShellModeConfig::NonLogin,
+                &mut imports,
+                events,
+                Arc::new(Notify::new()),
+                Arc::new(RenderSignal::new()),
+            )
+            .unwrap();
+            let terminal = restored_terminals.values().next().unwrap();
+            assert_eq!(terminal.launch_argv, launch_argv);
+            assert_eq!(
+                terminal.respawn_shell_on_exit, expected_respawn,
+                "{wire_policy:?}"
+            );
+        }
     }
 
     #[tokio::test]
