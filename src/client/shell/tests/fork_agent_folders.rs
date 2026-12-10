@@ -7,6 +7,12 @@ tokens = ["worker", "other_worker"]
 exclude_tokens = ["relay"]
 "#;
 
+const SECOND_FOLDER: &str = r#"
+[[ui.agent_folders]]
+label = "second"
+tokens = ["relay"]
+"#;
+
 fn config(folders: &str, toggle_rows: u64) -> Config {
     let mut config: Config = toml::from_str(folders).unwrap();
     config.ui.sidebar_toggle_rows = toggle_rows;
@@ -188,26 +194,73 @@ fn closed_header_uses_first_matching_valid_folder_and_highlights_focused_member(
 }
 
 #[test]
-fn fixed_headers_leave_scrollbar_and_hits_below_and_win_when_height_is_short() {
-    let folders =
-        format!("{FOLDER}\n[[ui.agent_folders]]\nlabel = \"second\"\ntokens = [\"relay\"]");
+fn expanded_folders_show_members_below_their_header_with_the_folder_name() {
+    let folders = format!("{FOLDER}{SECOND_FOLDER}");
+    let mut state = state(&config(&folders, 2), 4);
+    state
+        .open_agent_folders
+        .extend(["worker".into(), "second".into()]);
+    let buffer = draw(&mut state, 36);
+    let [(worker, _), (second, _)] = state.hits.agent_folders.as_slice() else {
+        panic!("expected both folder headers");
+    };
+    let [(one, pane_one), (three, pane_three), (two, pane_two), (four, pane_four)] =
+        state.hits.agents.as_slice()
+    else {
+        panic!("expected all four agents");
+    };
+    assert_eq!(
+        [pane_one, pane_three, pane_two, pane_four],
+        ["pane_1", "pane_3", "pane_2", "pane_4"]
+    );
+    assert!(worker.y < one.y && one.y < three.y && three.y < second.y);
+    assert!(second.y < two.y && two.y < four.y);
+    assert_eq!(row(&buffer, worker.y, worker.width).trim(), "▾ worker");
+    assert_eq!(row(&buffer, second.y, second.width).trim(), "▾ second");
+    for (rect, label) in [
+        (one, "worker"),
+        (three, "worker"),
+        (two, "second"),
+        (four, "client-shell"),
+    ] {
+        assert!(row(&buffer, rect.y, rect.width).contains(label));
+    }
+}
+
+#[test]
+fn scrolling_moves_headers_and_their_click_regions_with_the_list() {
+    let folders = format!("{FOLDER}{SECOND_FOLDER}");
     let mut state = state(&config(&folders, 2), 30);
     let first = draw(&mut state, 28);
     let y = first_header(&state);
-    assert_eq!(row(&first, y, 25).trim(), "▸ worker");
-    assert_eq!(row(&first, y + 2, 25).trim(), "▸ second");
-    let first_pane = state.hits.agents[0].1.clone();
-    state.agent_scroll = 5;
+    let first_head = state.hits.agent_folders[0].0;
+    let second_head = state.hits.agent_folders[1].0;
+    assert_eq!(row(&first, y, first_head.width).trim(), "▸ worker");
+    assert_eq!(
+        row(&first, second_head.y, second_head.width).trim(),
+        "▸ second"
+    );
+    state.agent_scroll = 1;
     let scrolled = draw(&mut state, 28);
-    assert_ne!(state.hits.agents[0].1, first_pane);
-    for row_y in y..y + 4 {
-        assert_eq!(row(&first, row_y, 25), row(&scrolled, row_y, 25));
-    }
-    assert_eq!(state.hits.agent_body.y, y + 4);
-    assert_eq!(state.hits.agent_scrollbar.y, y + 4);
-    assert!(state.hits.agents.iter().all(|(rect, _)| rect.y >= y + 4));
+    assert_eq!(
+        state.hits.agent_folders,
+        [(Rect::new(0, y, 24, 2), "second".into())]
+    );
+    assert_eq!(row(&scrolled, y, 24).trim(), "▸ second");
+    assert_eq!(state.hits.agent_body.y, y);
+    assert_eq!(state.hits.agent_scrollbar.y, y);
     assert_eq!(state.hits.agent_body.bottom(), state.hits.sidebar_toggle.y);
+    assert!(click(&mut state, 4, y + 1).repaint);
+    assert_eq!(row(&draw(&mut state, 28), y, 24).trim(), "▾ second");
+    assert_eq!(state.agent_scroll, 1);
+    assert!(click(&mut state, 4, y).repaint);
+    assert_eq!(row(&draw(&mut state, 28), y, 24).trim(), "▸ second");
+    assert_eq!(state.agent_scroll, 1);
+}
 
+#[test]
+fn header_clips_to_one_line_when_the_list_is_short() {
+    let mut state = state(&config(FOLDER, 2), 4);
     let short = (7..28)
         .find_map(|height| {
             let buffer = draw(&mut state, height);
@@ -215,8 +268,10 @@ fn fixed_headers_leave_scrollbar_and_hits_below_and_win_when_height_is_short() {
             (state.hits.sidebar_toggle.y == y + 1).then_some((buffer, y))
         })
         .unwrap();
-    assert_eq!(row(&short.0, short.1, 25).trim(), "▸ worker");
-    assert!(state.hits.agent_body.is_empty());
+    let head = state.hits.agent_folders[0].0;
+    assert_eq!(row(&short.0, short.1, head.width).trim(), "▸ worker");
+    assert_eq!(state.hits.agent_body.height, 1);
+    assert_eq!(head.height, 1);
     assert!(state.hits.agents.is_empty());
 }
 
@@ -238,14 +293,14 @@ fn expanded_status_overflow_leaves_room_for_plus() {
 fn either_header_row_opens_and_closes_and_member_click_focuses() {
     for offset in 0..2 {
         let mut state = state(&config(FOLDER, 0), 30);
-        state.agent_scroll = 5;
         draw(&mut state, 28);
-        assert!(state.agent_scroll > 0);
         let y = first_header(&state);
         assert!(click(&mut state, 4, y + offset).repaint);
-        assert_eq!(state.agent_scroll, 0);
         let buffer = draw(&mut state, 28);
-        assert_eq!(row(&buffer, y, 25).trim_end(), " ▾ worker");
+        assert_eq!(
+            row(&buffer, y, state.hits.agent_folders[0].0.width).trim_end(),
+            " ▾ worker"
+        );
         assert_eq!(state.hits.agents[1].1, "pane_3");
         assert_eq!(state.hits.agents[2].1, "pane_2");
         let (rect, pane) = &state.hits.agents[0];
@@ -260,14 +315,19 @@ fn either_header_row_opens_and_closes_and_member_click_focuses() {
                 if matches!(&request.method, crate::api::schema::Method::PaneFocus(target) if target.pane_id == "pane_1")
         )));
         assert!(click(&mut state, 4, y + offset).repaint);
-        assert_eq!(row(&draw(&mut state, 28), y, 25).trim_end(), " ▸ worker");
+        let buffer = draw(&mut state, 28);
+        assert_eq!(
+            row(&buffer, y, state.hits.agent_folders[0].0.width).trim_end(),
+            " ▸ worker"
+        );
     }
 }
 
 #[test]
 fn expanded_toggle_takes_precedence_over_an_overlapping_folder_header() {
+    let folders = config(&format!("{FOLDER}\nalways_show = true"), 0);
     for open in [false, true] {
-        let mut state = state(&config(FOLDER, 0), 4);
+        let mut state = state(&folders, 0);
         if open {
             state.open_agent_folders.insert("worker".into());
         }
@@ -315,23 +375,33 @@ fn compact_block_wraps_preserves_agent_numbers_and_respects_toggle_rows() {
 }
 
 #[test]
-fn clicking_either_compact_row_expands_opens_and_resets_scroll() {
-    for y in 15..=16 {
-        let mut state = state(&config(FOLDER, 2), 30);
+fn clicking_either_compact_row_expands_and_reveals_the_selected_folder() {
+    let folders = format!("{FOLDER}{SECOND_FOLDER}");
+    for offset in 0..2 {
+        let mut state = state(&config(&folders, 2), 30);
+        state.open_agent_folders.insert("worker".into());
+        for agent in &mut state.snapshot.as_mut().unwrap().agents[3..20] {
+            agent.tokens.push(("worker".into(), "".into()));
+        }
         state.sidebar_collapsed = true;
         state.agent_scroll = 6;
         draw(&mut state, 28);
+        let (head, label) = &state.hits.agent_folders[1];
+        assert_eq!(label, "second");
+        let y = head.y + offset;
         let outcome = click(&mut state, 2, y);
         assert!(!state.sidebar_collapsed && state.sidebar_collapsed_manual);
         assert!(outcome.repaint && outcome.resize);
-        assert_eq!(state.agent_scroll, 0);
         state.set_pane_surface(surface());
         let buffer = draw(&mut state, 28);
-        assert_eq!(
-            row(&buffer, first_header(&state), 25).trim_end(),
-            " ▾ worker"
-        );
-        assert_eq!(state.hits.agents[0].1, "pane_1");
+        let (head, _) = state
+            .hits
+            .agent_folders
+            .iter()
+            .find(|(_, label)| label == "second")
+            .unwrap();
+        assert_eq!(row(&buffer, head.y, head.width).trim(), "▾ second");
+        assert_eq!(state.hits.agents[0].1, "pane_2");
     }
 }
 
