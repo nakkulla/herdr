@@ -134,18 +134,57 @@ end_head="$(read_head)" || fail "end HEAD is unreadable"
 tracked_clean || fail "tracked worktree is dirty after deploy"
 
 # Warning step: the install above is the deploy's result. A failed handoff
-# leaves the old server running with every pane intact, so it only warns;
-# `fork/handoff-server --yes` can be rerun by hand.
+# command can also mean the new server could not be confirmed after the swap.
 handoff="skipped (no running default server)"
 if "$installed" status server 2>/dev/null | grep -qx 'status: running'; then
-    if handoff_out="$(python3 "$repo_root/fork/handoff-server" --binary "$installed" --yes 2>&1)"; then
+    if handoff_out="$(python3 -u "$repo_root/fork/handoff-server" --binary "$installed" --yes 2>&1)"; then
         handoff="ok"
     else
         handoff="failed"
         cause="$(printf '%s\n' "$handoff_out" | tail -1)"
         printf 'repo-ops deploy: warn: handoff: %s\n' "$cause" >&2
+
+        # Recognize the helper's own diagnostics without sending their details.
+        case "$cause" in
+            'handoff refused, the old server keeps running: '*)
+                handoff_reason='서버 교체 요청에 성공 응답을 받지 못했습니다.' ;;
+            'handoff answered ok but no server from '*)
+                handoff_reason='교체 요청은 수락됐지만 새 서버가 실행 중인지 확인하지 못했습니다.' ;;
+            'no running server for this session (status: not running)')
+                handoff_reason='교체를 시작할 때 기본 서버가 실행 중이 아니었습니다.' ;;
+            'unreadable handoff response: '*)
+                handoff_reason='서버 교체 응답을 읽을 수 없었습니다.' ;;
+            'TimeoutError: timed out')
+                handoff_reason='서버 교체 요청이 시간 안에 끝나지 않았습니다.' ;;
+            *)
+                handoff_reason='서버 교체 명령이 오류로 끝났습니다. 자세한 내용은 배포 로그의 서버 교체 경고를 확인하세요.' ;;
+        esac
+
+        server_impact='기본 서버 상태를 확인하지 못했습니다.'
+        # A stalled server may accept the connection without answering.
+        if server_status="$(python3 -c '
+import subprocess
+import sys
+
+subprocess.run(sys.argv[1:], check=True, timeout=5)
+' "$installed" status server 2>/dev/null)"; then
+            if printf '%s\n' "$server_status" | grep -qx 'status: running'; then
+                server_impact='기본 서버는 응답 중입니다. 새 실행 파일이 적용됐는지는 확인되지 않았습니다.'
+            elif printf '%s\n' "$server_status" | grep -qx 'status: not running'; then
+                server_impact='기본 서버는 실행 중으로 확인되지 않았습니다.'
+            fi
+        fi
+
+        retry='Herdr 저장소에서 `fork/handoff-server --yes`를 실행하세요.'
+        if [ "$dest_dir" != "$HOME/.local/bin" ]; then
+            retry='Herdr 저장소에서 `fork/handoff-server --binary <설치한 herdr 경로> --yes`를 실행하세요.'
+        fi
+        notice="$(printf '%s\n' \
+            "무슨 일 · $handoff_reason" \
+            "영향 · 새 실행 파일은 설치됐습니다. $server_impact" \
+            '할 일 · 운영자는 `herdr status server`로 상태를 확인하세요. 기본 서버가 실행 중이고 교체가 필요하면 '"$retry")"
         "$HOME/bin/discord" --channel ops --title "herdr 배포: 서버 교체 실패" \
-            "설치는 끝났고 기존 서버는 그대로 돈다. 원인: $cause / 다시: fork/handoff-server --yes" \
+            "$notice" \
             >/dev/null 2>&1 || printf 'repo-ops deploy: warn: discord notification failed\n' >&2
     fi
 fi
