@@ -58,7 +58,7 @@ impl PtyIoActorHandle {
         &self,
         bytes: Bytes,
         stamp: InputStamp,
-        content: (Arc<AtomicU64>, u64),
+        content: Option<(Arc<AtomicU64>, u64)>,
         lease: Option<Arc<LeaseConnection>>,
     ) -> Result<u64, &'static str> {
         self.validate_input_submission(&bytes)
@@ -108,7 +108,7 @@ impl PtyIoActorRunner {
 pub(super) struct Write {
     bytes: Bytes,
     stamp: InputStamp,
-    content: (Arc<AtomicU64>, u64),
+    content: Option<(Arc<AtomicU64>, u64)>,
     lease: Option<Arc<LeaseConnection>>,
     reply: std_mpsc::Sender<Result<u64, &'static str>>,
 }
@@ -148,7 +148,10 @@ impl Write {
                 .and_then(|pid| Some((pid, crate::platform::process_start_token(pid)?)));
         if foreground.is_none()
             || input.observe(foreground) != self.stamp
-            || self.content.0.load(Ordering::Acquire) != self.content.1
+            || self
+                .content
+                .as_ref()
+                .is_some_and(|(seq, expected)| seq.load(Ordering::Acquire) != *expected)
         {
             return Err("state_changed");
         }
