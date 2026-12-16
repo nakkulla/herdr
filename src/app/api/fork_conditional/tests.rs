@@ -295,6 +295,27 @@ async fn delayed_enter_blocks_input_and_invalidates_observations_at_both_boundar
 }
 
 #[tokio::test]
+async fn input_binding_refuses_unfinished_submission() {
+    let mut s = Session::new();
+    let done = s
+        .runtime()
+        .queue_user_input_submission(
+            Bytes::new(),
+            Bytes::from_static(b"\r"),
+            Duration::from_millis(250),
+            None,
+        )
+        .unwrap();
+    let read = s.read(Action::Submit);
+    assert_eq!(read["pending"], true);
+    assert_eq!(
+        s.execute(&read, json!({"bind":"input"}), None),
+        Err("state_changed")
+    );
+    done.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn lease_covers_one_write_per_ticket_and_expires_on_release_disconnect_or_timeout() {
     let mut s = Session::new();
     let (peer, id) = s.acquire(Duration::from_secs(5));
@@ -478,7 +499,10 @@ async fn capabilities_advertise_answer_keys_lease() {
             "lease_release"
         ])
     );
-    assert_eq!(response["features"], json!(["answer_keys_lease"]));
+    assert_eq!(
+        response["features"],
+        json!(["answer_keys_lease", "input_binding"])
+    );
 }
 
 #[tokio::test]

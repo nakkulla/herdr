@@ -42,6 +42,11 @@ impl Action {
             Self::SendText | Self::Submit | Self::AnswerKeys | Self::Lease
         )
     }
+
+    fn allows_input_binding(self) -> bool {
+        matches!(self, Self::Lease | Self::SendText | Self::Submit)
+    }
+
     fn supported(self) -> bool {
         cfg!(any(target_os = "macos", target_os = "linux"))
             || !(self.input() || self == Self::ClosePane)
@@ -67,11 +72,22 @@ struct Read {
     action: Action,
 }
 
+#[derive(Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Bind {
+    #[default]
+    #[serde(skip)]
+    Standard,
+    Input,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Execute {
     pane_id: String,
     ticket: String,
+    #[serde(default)]
+    bind: Bind,
     text: Option<String>,
     keys: Option<Vec<String>>,
     lease_id: Option<String>,
@@ -80,7 +96,8 @@ struct Execute {
 
 impl Execute {
     fn valid(&self, op: Action) -> bool {
-        self.text.is_some() == (op == Action::SendText)
+        (self.bind != Bind::Input || op.allows_input_binding())
+            && self.text.is_some() == (op == Action::SendText)
             && self.keys.is_some() == (op == Action::AnswerKeys)
             && (self.lease_id.is_none()
                 || matches!(op, Action::SendText | Action::Submit | Action::AnswerKeys))
@@ -272,9 +289,19 @@ impl WindowActions {
                 let mut ops = vec![json!("read")];
                 ops.extend(ACTIONS.iter().filter(|a| a.supported()).map(|a| json!(a)));
                 let mut capabilities = json!({"code":"applied","run_id":self.run_id});
+                let mut features = Vec::new();
                 if Action::Lease.supported() {
                     ops.push(json!("lease_release"));
-                    capabilities["features"] = json!(["answer_keys_lease"]);
+                    features.push("answer_keys_lease");
+                }
+                if ACTIONS
+                    .iter()
+                    .any(|a| a.supported() && a.allows_input_binding())
+                {
+                    features.push("input_binding");
+                }
+                if !features.is_empty() {
+                    capabilities["features"] = json!(features);
                 }
                 capabilities["operations"] = json!(ops);
                 Ok(capabilities)
@@ -411,10 +438,10 @@ impl WindowActions {
         if op.closes() && !scope.matches_member_stamps(app, &ticket.other_member_stamps) {
             return Err("state_changed");
         }
-        if (op.input() || op.closes()) && runtime.content_seq() != ticket.content {
+        let content = (req.bind != Bind::Input).then_some(ticket.content);
+        if (op.input() || op.closes()) && content.is_some_and(|seq| runtime.content_seq() != seq) {
             return Err("state_changed");
         }
-        let content = ticket.content;
         let target = &scope.target;
         let result = match op {
             Action::Lease => {
@@ -456,6 +483,9 @@ impl WindowActions {
                 let generation = write?;
                 if let Some(l) = lease {
                     l.input.generation = generation;
+                }
+                if req.bind == Bind::Input {
+                    return Ok(json!({"code":"applied","input_gen":generation}));
                 }
                 return Ok(json!({"code":"applied"}));
             }

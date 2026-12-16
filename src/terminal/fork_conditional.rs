@@ -28,12 +28,17 @@ impl TerminalRuntime {
         &self,
         bytes: Vec<u8>,
         stamp: InputStamp,
-        seq: u64,
+        seq: Option<u64>,
         lease: Option<Arc<LeaseConnection>>,
     ) -> Result<u64, &'static str> {
         #[cfg(unix)]
         if let Some((actor, content)) = self.fork_pty() {
-            return actor.fork_write(bytes.into(), stamp, (content.clone(), seq), lease);
+            return actor.fork_write(
+                bytes.into(),
+                stamp,
+                seq.map(|n| (content.clone(), n)),
+                lease,
+            );
         }
         #[cfg(not(unix))]
         let _ = (bytes, stamp, seq, lease);

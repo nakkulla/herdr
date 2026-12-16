@@ -163,6 +163,173 @@ impl Server {
         );
         (sock, response["result"].clone())
     }
+
+    fn wait_for_text(&self, pane: &Value, marker: &str) {
+        assert!(
+            support::wait_until(Duration::from_secs(5), Duration::from_millis(10), || self
+                .read(pane, "inspect")["text"]
+                .as_str()
+                .unwrap()
+                .contains(marker)),
+            "missing output: {marker}"
+        );
+    }
+
+    fn shell_with_pending_output(&self) -> Value {
+        let pane = self.panes()[0].clone();
+        // Split the markers so the echoed command cannot satisfy the wait.
+        let command = "(while [ ! -f \"$HOME/go\" ]; do sleep 0.02; done; printf %s%s tick done) & printf %s%s shell ready\r";
+        let sent = self.call(
+            "pane.send_text",
+            json!({"pane_id":pane["pane_id"],"text":command}),
+        );
+        assert!(sent.get("result").is_some(), "{sent}");
+        self.wait_for_text(&pane, "shellready");
+        pane
+    }
+
+    fn trigger_output(&self, pane: &Value, before: &Value) {
+        fs::write(self.dir.join("go"), b"").unwrap();
+        self.wait_for_text(pane, "tickdone");
+        let after = self.read(pane, "inspect");
+        assert!(after["content_seq"].as_u64().unwrap() > before["content_seq"].as_u64().unwrap());
+        assert_eq!(after["input_gen"], before["input_gen"]);
+        assert_eq!(after["foreground"], before["foreground"]);
+    }
+}
+
+#[test]
+fn capabilities_list_input_binding() {
+    let server = Server::start(true);
+    let caps = server.call("fork.window.capabilities", json!({}));
+    assert!(caps["result"]["features"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("input_binding")));
+}
+
+#[test]
+fn input_binding_send_applies_after_content_change() {
+    let server = Server::start(true);
+    let pane = server.shell_with_pending_output();
+    let (_holder, lease) = server.lease(&pane, 30_000);
+    assert_eq!(lease["code"], "applied");
+    let send = server.read(&pane, "send_text");
+    server.trigger_output(&pane, &send);
+    let mut args = json!({"text":"printf %s%s sent once","lease_id":lease["lease_id"]});
+    assert_eq!(server.effect(&send, args.clone())["code"], "state_changed");
+    args["bind"] = json!("input");
+    let generation = send["input_gen"].as_u64().unwrap();
+    assert_eq!(
+        server.effect(&send, args),
+        json!({"code":"applied","input_gen":generation + 1})
+    );
+    let submit = server.read(&pane, "submit");
+    assert_eq!(submit["input_gen"], generation + 1);
+    assert_eq!(
+        server.effect(
+            &submit,
+            json!({"bind":"input","lease_id":lease["lease_id"]})
+        ),
+        json!({"code":"applied","input_gen":generation + 2})
+    );
+    server.wait_for_text(&pane, "sentonce");
+    assert_eq!(server.read(&pane, "inspect")["input_gen"], generation + 2);
+}
+
+#[test]
+fn input_binding_lease_applies_after_content_change() {
+    let server = Server::start(true);
+    let pane = server.shell_with_pending_output();
+    let read = server.read(&pane, "lease");
+    server.trigger_output(&pane, &read);
+    let (_holder, response) = server.open(
+        "fork.window.lease",
+        json!({"pane_id":pane["pane_id"],"ticket":read["ticket"],"bind":"input"}),
+    );
+    assert_eq!(response["result"]["code"], "applied", "{response}");
+    assert!(response["result"]["lease_id"].is_string());
+}
+
+#[test]
+fn input_binding_refuses_input_generation_change() {
+    let server = Server::start(true);
+    let pane = server.panes()[0].clone();
+    let (_holder, lease) = server.lease(&pane, 30_000);
+    assert_eq!(lease["code"], "applied");
+    let submit = server.read(&pane, "submit");
+    let send = server.read(&pane, "send_text");
+    assert_eq!(
+        server.effect(&send, json!({"text":"true","lease_id":lease["lease_id"]})),
+        json!({"code":"applied"})
+    );
+    assert_eq!(
+        server.effect(
+            &submit,
+            json!({"bind":"input","lease_id":lease["lease_id"]})
+        )["code"],
+        "state_changed"
+    );
+}
+
+#[test]
+fn input_binding_refuses_foreground_change() {
+    let server = Server::start(true);
+    let pane = server.panes()[0].clone();
+    let command =
+        "/bin/sh -c 'printf %s%s child ready; while [ ! -f \"$HOME/go\" ]; do sleep 0.02; done'\r";
+    let sent = server.call(
+        "pane.send_text",
+        json!({"pane_id":pane["pane_id"],"text":command}),
+    );
+    assert!(sent.get("result").is_some(), "{sent}");
+    server.wait_for_text(&pane, "childready");
+    let send = server.read(&pane, "send_text");
+    fs::write(server.dir.join("go"), b"").unwrap();
+    assert!(support::wait_until(
+        Duration::from_secs(5),
+        Duration::from_millis(10),
+        || {
+            let now = server.read(&pane, "inspect");
+            assert_eq!(now["input_gen"], send["input_gen"]);
+            now["foreground"].is_object() && now["foreground"]["pgid"] != send["foreground"]["pgid"]
+        }
+    ));
+    assert_eq!(
+        server.effect(&send, json!({"bind":"input","text":"x"}))["code"],
+        "state_changed"
+    );
+}
+
+#[test]
+fn input_binding_rejected_for_close_and_answer() {
+    let server = Server::start(true);
+    let pane = server.panes()[0].clone();
+    let (_holder, lease) = server.lease(&pane, 30_000);
+    assert_eq!(lease["code"], "applied");
+    let send = server.read(&pane, "send_text");
+    assert_eq!(
+        server.effect(
+            &send,
+            json!({"bind":"input","text":"x","lease_id":lease["lease_id"]})
+        )["code"],
+        "applied"
+    );
+    for op in ["close_pane", "close_tab", "close_workspace"] {
+        let close = server.read(&pane, op);
+        assert_eq!(
+            server.effect(&close, json!({"bind":"input"}))["code"],
+            "invalid"
+        );
+    }
+    let answer = server.read(&pane, "answer_keys");
+    assert_eq!(
+        server.effect(
+            &answer,
+            json!({"bind":"input","keys":["x"],"lease_id":lease["lease_id"]})
+        )["code"],
+        "invalid"
+    );
 }
 
 #[test]
