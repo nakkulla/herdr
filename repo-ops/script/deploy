@@ -183,7 +183,7 @@ subprocess.run(sys.argv[1:], check=True, timeout=5)
             "무슨 일 · $handoff_reason" \
             "영향 · 새 실행 파일은 설치됐습니다. $server_impact" \
             '할 일 · 운영자는 `herdr status server`로 상태를 확인하세요. 기본 서버가 실행 중이고 교체가 필요하면 '"$retry")"
-        "$HOME/bin/discord" --channel ops --title "herdr 배포: 서버 교체 실패" \
+        "$HOME/bin/discord" --channel ops --severity failure --title "herdr 배포: 서버 교체 실패" \
             "$notice" \
             >/dev/null 2>&1 || printf 'repo-ops deploy: warn: discord notification failed\n' >&2
     fi
